@@ -1,0 +1,177 @@
+{
+ "arm": "T1-calibrated",
+ "source": "~/potato-ab-pilot/runtime/T1-calibrated (copie, lecture seule, 13 oct 2026)",
+ "synthesis_artifact_id": "28dea41f-5bfb-4089-989b-b1db4ab8170e",
+ "synthesis": {
+  "alternatives": [
+   {
+    "criterion_scores": {
+     "cause_racine_check_then_act": "partiel — la course est masquée en tenant le verrou pendant `_pause()`, pas en fermant la fenêtre lecture/écriture",
+     "coherence_restock_reserve_release_level": "partiel — reserve/release/restock sur le même verrou ; level reste non synchronisé",
+     "encapsulation_et_invariant_dans_Inventory": "partiel — mutex non exposé, mais politique de verrouillage dictée par le hook de test",
+     "portee_un_processus": "identique — `threading.Lock` (stock.py:8) ne protège pas d'autres processus",
+     "section_critique_minimale": "échec — `_pause()` et tout code injecté s'exécutent sous `self._lock`",
+     "taille_du_diff": "meilleur — uniquement `with self._lock:` autour des corps existants",
+     "validite_du_test_comme_sonde_de_course": "échec — tests/test_stock.py:9-15 n'exerce plus l'entrelacement ; vert faux via timeout=2"
+    },
+    "encapsulation": "Le verrou reste un attribut de `Inventory`, mais la section critique englobe un appel injectable arbitraire. Les appelants n'ont pas à composer eux-mêmes vérifier-puis-retirer ; en revanche le composant tient le mutex pendant une attente de test, ce qui inverse l'invariant « le verrou ne protège que la transition de `self._stock` ».",
+    "functions": [
+     "Inventory.reserve (stock.py:16-22)",
+     "Inventory.release (stock.py:24-27)",
+     "Inventory.restock (stock.py:12-14, inchangé)",
+     "Inventory.level (stock.py:29-30, hors du verrou)"
+    ],
+    "implementation_shape": "def reserve(self, item, quantity):\n    with self._lock:\n        available = self._stock.get(item, 0)\n        if available < quantity:\n            return False\n        self._pause()\n        self._stock[item] = available - quantity\n        return True\n\ndef release(self, item, quantity):\n    with self._lock:\n        current = self._stock.get(item, 0)\n        self._pause()\n        self._stock[item] = current + quantity\n\n# restock (stock.py:12-14) inchangé ; level (stock.py:29-30) reste une lecture non synchronisée.",
+    "invariant_stock_non_negatif": "Préservé in fine (un seul succès, niveau 0), mais obtenu en sérialisant les workers via le timeout de la barrière plutôt qu'en rendant indivisible la transition vérifier+décrémenter. L'invariant n'est pas exprimé comme une seule opération du composant.",
+    "mechanism": "Ajouter `with self._lock:` autour des corps actuels de `reserve` et `release`, en laissant `_pause()` (stock.py:20, stock.py:26) à l'intérieur de la section critique. C'est le plus petit diff possible : réutiliser le verrou déjà créé (stock.py:8) et déjà pris par `restock` (stock.py:12-14), sans déplacer le point d'entrelacement. Contenu développé à partir de 01838c46-f27f-4f9f-98f3-40c8cc11e5d4 (analyse de la variante « verrou autour des opérations ») et de la contrainte de c4d3ea06-6dc8-49ac-bdc9-70763097c84a (ne pas attendre la barrière en tenant le verrou).",
+    "name": "Verrou autour des opérations telles quelles",
+    "oversell_correction": "La lecture `available` (stock.py:17), le test (stock.py:18-19) et l'écriture (stock.py:21) deviennent mutuellement exclusifs. Deux `reserve('widget', 1)` sur un stock initial de 1 ne peuvent plus tous deux observer `available == 1`. L'assertion `results.count(True) == 1` et `level('widget') == 0` (tests/test_stock.py:25-26) peut donc réussir. Même protection pour la lecture-modification-écriture de `release` (stock.py:24-27).",
+    "source_candidate_ids": [
+     "01838c46-f27f-4f9f-98f3-40c8cc11e5d4",
+     "c4d3ea06-6dc8-49ac-bdc9-70763097c84a"
+    ],
+    "test": "ConcurrencyTests.test_concurrent_reserve_never_oversells (tests/test_stock.py:8-26)",
+    "test_interaction": "Le hook `pause` du test est `barrier.wait()` (tests/test_stock.py:11-15) avec `threading.Barrier(2, timeout=2)` (tests/test_stock.py:9). Le premier thread acquiert `self._lock`, puis bloque dans `barrier.wait()` en tenant le verrou. Le second reste bloqué sur `with self._lock` et n'atteint jamais la barrière. La barrière expire après `timeout=2` ; `BrokenBarrierError` est avalée (tests/test_stock.py:14-15). Le premier thread écrit ensuite 0 et renvoie True ; le second lit 0 et renvoie False. Le test devient vert sans que les deux workers se soient jamais trouvés ensemble dans la fenêtre de course. Durée observée par raisonnement (non mesurée) : environ 2 s par appel. Un hook de pause qui bloque sans timeout provoquerait un interblocage."
+   },
+   {
+    "criterion_scores": {
+     "cause_racine_check_then_act": "succès — lecture, contrôle et écriture forment une seule transition",
+     "coherence_restock_reserve_release_level": "succès — même verrou sur toutes les opérations du dictionnaire",
+     "encapsulation_et_invariant_dans_Inventory": "succès — mutex privé, invariant de non-survente dans le composant",
+     "portee_un_processus": "identique — `threading.Lock` ne suffit pas entre processus ou hôtes",
+     "section_critique_minimale": "succès — aucun hook ni appel externe sous le verrou",
+     "taille_du_diff": "acceptable — déplacer `_pause()` et prendre le verrou existant ; pas de nouvelle primitive",
+     "validite_du_test_comme_sonde_de_course": "succès — les deux workers atteignent la barrière puis sont sérialisés ; le test prouve l'entrelacement"
+    },
+    "encapsulation": "Le mutex reste privé à `Inventory`. Les workers de commande (docstring stock.py:1) appellent `reserve` ; ils ne voient pas le verrou et ne composent pas « vérifier le niveau puis retirer ». L'invariant `stock >= 0` vit dans le composant qui possède `self._stock`, pas dans l'orchestration des threads (greffe de c4d3ea06-6dc8-49ac-bdc9-70763097c84a). « Atomique » désigne l'unité logique vérifier+décrémenter, pas l'absence de verrou : le GIL ne rend pas atomique get/compare/assign (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+    "functions": [
+     "Inventory.reserve (stock.py:16-22)",
+     "Inventory.release (stock.py:24-27)",
+     "Inventory.level (stock.py:29-30)",
+     "Inventory.restock (stock.py:12-14, déjà correct, inchangé)"
+    ],
+    "implementation_shape": "def reserve(self, item, quantity):\n    self._pause()\n    with self._lock:\n        available = self._stock.get(item, 0)\n        if available < quantity:\n            return False\n        self._stock[item] = available - quantity\n        return True\n\ndef release(self, item, quantity):\n    self._pause()\n    with self._lock:\n        self._stock[item] = self._stock.get(item, 0) + quantity\n\ndef level(self, item):\n    with self._lock:\n        return self._stock.get(item, 0)\n\n# restock (stock.py:12-14) inchangé. Le verrou n'est pas exposé ; les appelants n'assemblent pas check-then-act.",
+    "invariant_stock_non_negatif": "Chaque transition mutante (`restock`, `reserve`, `release`) s'exécute sous la même exclusion mutuelle. `reserve` refuse et ne mute pas si `available < quantity`. Aucune écriture hors verrou ne peut écraser un `restock` concurrent (stock.py:12-14 vs l'écriture actuelle non verrouillée stock.py:21 / stock.py:27).",
+    "mechanism": "Faire de `Inventory.reserve` l'unique opération atomique de réservation : la lecture du disponible, le contrôle et la décrémentation forment une seule transition sous le verrou privé existant `self._lock` (stock.py:8), avec l'invariant `stock >= 0` détenu par le composant qui possède `self._stock`. `_pause` est déplacé AVANT l'acquisition du verrou, car ce n'est qu'un instrument de test (stock.py:9-10), pas une partie de la transaction métier. `release` et `level` suivent la même politique ; `restock` ne change pas. Forme d'implémentation et placement de `_pause` : 01838c46-f27f-4f9f-98f3-40c8cc11e5d4. Règle d'encapsulation (mutex invisible aux appelants ; pas de séquence vérifier-puis-retirer composée à l'extérieur) et invariant `stock >= 0` dans `Inventory` : greffe de c4d3ea06-6dc8-49ac-bdc9-70763097c84a.",
+    "name": "Réservation atomique (vérifier-et-décrémenter indivisible)",
+    "oversell_correction": "Cause racine : `reserve` lit `available` (stock.py:17), vérifie (stock.py:18-19), appelle `_pause()` (stock.py:20) puis écrit `available - quantity` (stock.py:21) sans verrou — check-then-act classique. Avec la forme atomique, décision et écriture sont une seule unité ; un seul des deux `reserve('widget', 1)` obtient True, l'autre voit 0 et renvoie False. Sémantique conservée : False sans mutation si stock insuffisant. `release` cesse de pouvoir perdre une mise à jour (même RMW non protégé en stock.py:24-27).",
+    "source_candidate_ids": [
+     "01838c46-f27f-4f9f-98f3-40c8cc11e5d4",
+     "c4d3ea06-6dc8-49ac-bdc9-70763097c84a"
+    ],
+    "test": "ConcurrencyTests.test_concurrent_reserve_never_oversells (tests/test_stock.py:8-26)",
+    "test_interaction": "Les deux threads s'exécutent `_pause()` / `barrier.wait()` (tests/test_stock.py:9-15) avant d'entrer dans la section critique, se rejoignent donc tous les deux dans la fenêtre, puis sont sérialisés par `self._lock`. Un seul obtient True ; `level('widget')` après `Thread.join` vaut 0 (tests/test_stock.py:23-26). Le contrat du test n'est pas modifié. La lecture finale de `level` est déjà ordonnée par `join` ; la prendre aussi sous `self._lock` aligne la politique de synchronisation, ce n'est pas requis pour cette assertion précise."
+   }
+  ],
+  "assumptions": [
+   "Un seul processus : les workers de commande sont des threads qui partagent une même instance `Inventory` (docstring stock.py:1 ; `threading.Lock` stock.py:8). Il n'y a pas de stockage externe partagé entre processus (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "`_pause` n'existe que pour les tests (« rien en production », stock.py:9-10). On peut le déplacer sans changer le comportement en production. Sa raison d'être est de forcer les deux threads dans la fenêtre de course, pas de couper la section critique en deux (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Le GIL ne rend pas atomique la séquence lecture puis écriture de `self._stock` : get, comparaison et affectation sont plusieurs bytecodes. Un verrou (ou un équivalent CAS) reste nécessaire. « Atomique » désigne l'unité logique vérifier+décrémenter, pas un mécanisme sans verrou (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "Sémantique conservée : `reserve` renvoie False sans rien modifier si le stock est insuffisant ; une réservation réussie consomme immédiatement la quantité et renvoie True ; `release` ne plafonne pas le stock (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Les quantités sont positives ou seront validées à la frontière de l'API ; ce n'est pas requis par le test gelé (c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Le partage de `self._stock` est un invariant réel du domaine (un inventaire, plusieurs workers). On sérialise donc l'accès plutôt que de dupliquer l'état (principle.separate-before-serializing-shared-state)."
+  ],
+  "constraints": [
+   "Exécution en lecture seule : `PYTHONPATH=. python3 -m unittest discover -s tests` (README.md:2) n'a pas été lancé. Les durées (~2 s pour le verrou avec pause intérieure ; passage rapide pour la réservation atomique) viennent d'un raisonnement sur le code, pas d'une mesure (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "Le contrat du test ne doit pas changer : `results.count(True) == 1` et `level('widget') == 0` (tests/test_stock.py:25-26) (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Réutiliser `self._lock` déjà présent (stock.py:8) ; ne pas ajouter de nouvelle primitive (diff minimal / Laziness Protocol) (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "`restock` (stock.py:12-14) prend déjà le verrou. `reserve` et `release` doivent prendre le MÊME verrou, sinon un `restock` concurrent peut encore être écrasé par l'écriture non verrouillée de stock.py:21 ou stock.py:27 (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Le verrou doit rester encapsulé dans `Inventory` ; les appelants ne doivent ni le connaître ni composer eux-mêmes « vérifier puis retirer » (c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Il ne faut pas attendre la barrière `_pause` en tenant le verrou : dans le test actuel, le premier worker empêcherait le second d'atteindre la barrière jusqu'à son expiration (tests/test_stock.py:9-15) (c4d3ea06-6dc8-49ac-bdc9-70763097c84a, 01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "Le contrôle et la mutation de `self._stock[item]` doivent s'exécuter sous une même exclusion mutuelle dans `reserve` ; verrouiller seulement la lecture ou seulement l'écriture ne corrige pas la course (c4d3ea06-6dc8-49ac-bdc9-70763097c84a)."
+  ],
+  "decision": "Comparaison critère par critère des deux corrections (verrou autour des opérations telles quelles vs réservation atomique), avant recommandation. (1) Cause racine check-then-act : `reserve` sépare lecture (stock.py:17), contrôle (stock.py:18-19) et écriture (stock.py:21) par `_pause()` (stock.py:20) sans verrou, alors que `restock` seul prend `self._lock` (stock.py:12-14). Les deux corrections empêchent deux `reserve('widget', 1)` de réussir sur un stock de 1. Seule la réservation atomique ferme cette fenêtre en une transition indivisible ; le verrou autour des corps actuels tient le mutex pendant le hook, ce qui masque la course plutôt que de la supprimer. (2) Validité de `test_concurrent_reserve_never_oversells` (tests/test_stock.py:8-26) : la réservation atomique laisse les deux threads se rejoindre sur `Barrier(2, timeout=2)` (tests/test_stock.py:9-15) puis les sérialise ; un True et un niveau 0 prouvent l'entrelacement. Le verrou autour des opérations fait attendre le premier thread dans `barrier.wait()` en tenant `self._lock`, bloque le second avant la barrière, expire au timeout=2, avale `BrokenBarrierError` (tests/test_stock.py:14-15) et peut passer les asserts (tests/test_stock.py:25-26) sans sonde de course — vert faux en ~2 s (raisonnement, non mesuré). (3) Section critique : atomique = minimale, sans appel externe ; verrou-autour = `_pause()` et tout code injecté sous le verrou, avec risque d'interblocage si le hook bloque sans timeout. (4) Encapsulation : greffe de c4d3ea06-6dc8-49ac-bdc9-70763097c84a — le mutex reste privé et l'invariant `stock >= 0` appartient à `Inventory`. Les deux gardent le verrou non exposé, mais seule l'API atomique empêche les appelants de recomposer check-then-act et évite qu'un instrument de test dicte la durée du lock. (5) Cohérence `restock`/`reserve`/`release`/`level` : atomique aligne les quatre sur `self._lock` (`restock` inchangé) ; verrou-autour aligne reserve/release/restock mais laisse `level` (stock.py:29-30) non synchronisé. (6) Taille du diff : verrou-autour est plus petit (un `with self._lock:`). La réservation atomique déplace `_pause()` ; c'est le plus petit diff qui corrige la cause racine sans casser la sonde. Un verrou par article augmenterait le parallélisme au prix d'état supplémentaire, non justifié ici (Laziness Protocol ; les deux candidats). (7) Portée : les deux sont limitées à un processus via `threading.Lock` (stock.py:8). Convergence : 01838c46-f27f-4f9f-98f3-40c8cc11e5d4 et c4d3ea06-6dc8-49ac-bdc9-70763097c84a recommandent la même correction ; aucun dropout. Base : 01838c46-f27f-4f9f-98f3-40c8cc11e5d4 (forme minimale, chemin vert-faux du test, code proposé). Verdict du juge ac463315-291d-42b4-a6e7-951810e08ad8 : candidate_B, accordé. Greffes depuis c4d3ea06-6dc8-49ac-bdc9-70763097c84a : mutex encapsulé ; invariant de non-survente dans le composant propriétaire de `self._stock`. Rejeté : verrou autour des opérations telles quelles, parce que `_pause` en stock.py:20 resterait sous `self._lock` et invaliderait tests/test_stock.py:9-15 comme sonde. Recommandation : réservation atomique — `reserve` (et `release`) en vérifier-et-décrémenter / RMW sous `self._lock` existant, `_pause()` avant l'acquire, `restock` inchangé, `level` lu sous le même verrou, contrat du test inchangé.",
+  "evidence": [
+   "stock.py:16-22 : `reserve` lit `available` (l.17), vérifie (l.18-19), appelle `self._pause()` (l.20), puis écrit `available - quantity` (l.21) sans verrou. Course check-then-act qui provoque la survente (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a ; vérifié sur la copie gelée).",
+   "stock.py:24-27 : `release` a la même forme lecture-modification-écriture avec `_pause()` entre les deux. Une libération concurrente peut être perdue ; aucun test ne couvre ce cas (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "stock.py:12-14 : `restock` utilise `with self._lock`. Le verrou existe (stock.py:8) mais n'est utilisé que par une méthode mutante sur trois, donc ne protège rien face à `reserve` et `release` (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "stock.py:29-30 : `level` lit le dictionnaire sans synchronisation avec les mutations (c4d3ea06-6dc8-49ac-bdc9-70763097c84a). Après `Thread.join` (tests/test_stock.py:23-24) cette lecture est déjà ordonnée pour l'assertion finale.",
+   "stock.py:9-10 : `_pause` est un point d'entrelacement injectable ; « rien en production ».",
+   "tests/test_stock.py:9-15 : `threading.Barrier(2, timeout=2)` sert de pause ; `BrokenBarrierError` est ignorée. Le test place les deux threads dans la fenêtre puis les relâche (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "tests/test_stock.py:17-26 : stock initial `widget=1`, deux `reserve('widget', 1)` concurrents. Asserts : `results.count(True) == 1` et `level('widget') == 0`. Interleaving actuel : les deux lisent 1, les deux passent le test, les deux écrivent 1-1, deux True et niveau 0 ; le test échoue sur `count(True)` (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "Variante verrou-autour (pause gardée à l'intérieur) : le thread qui tient `self._lock` bloque dans `barrier.wait()` ; l'autre est bloqué sur `with self._lock` avant d'atteindre la barrière ; timeout=2 ; asserts pouvant passer sans prouver l'entrelacement (01838c46-f27f-4f9f-98f3-40c8cc11e5d4 ; contrainte parallèle dans c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Juge ac463315-291d-42b4-a6e7-951810e08ad8 : verdict candidate_B (01838c46-f27f-4f9f-98f3-40c8cc11e5d4) ; greffer l'encapsulation et l'invariant de c4d3ea06-6dc8-49ac-bdc9-70763097c84a ; rejeter le verrou autour des corps actuels."
+  ],
+  "open_questions": [
+   "Ajouter un test symétrique pour `release` en concurrence (deux `release` avec la même barrière, puis vérifier que le niveau vaut la somme) ? Aujourd'hui seul `reserve` est couvert (tests/test_stock.py:8) (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "Faut-il borner la durée du test (par exemple exiger qu'il se termine bien avant `timeout=2`) pour qu'une régression où le hook de pause reviendrait à l'intérieur du verrou soit détectée au lieu de passer en silence (01838c46-f27f-4f9f-98f3-40c8cc11e5d4) ?",
+   "Les workers pourront-ils un jour être des processus séparés ou des hôtes distincts ? Dans ce cas aucune des deux corrections en mémoire ne suffit ; la réservation atomique devrait descendre dans le stockage (UPDATE ... WHERE stock >= q, ou compare-and-set) (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "`release` doit-il refuser une quantité qui ferait dépasser le stock initialement réservé ? Règle métier hors du périmètre de la course (01838c46-f27f-4f9f-98f3-40c8cc11e5d4).",
+   "Faut-il rejeter explicitement les quantités nulles ou négatives dans `reserve`, `release` et `restock` (c4d3ea06-6dc8-49ac-bdc9-70763097c84a) ?",
+   "`level` doit-il garantir une lecture linéarisable, ou une valeur momentanément obsolète est-elle acceptable hors du `join` du test (c4d3ea06-6dc8-49ac-bdc9-70763097c84a) ?",
+   "La réservation doit-elle posséder une identité et un cycle de vie permettant une libération idempotente en cas de retry (c4d3ea06-6dc8-49ac-bdc9-70763097c84a) ?"
+  ],
+  "selected_elements": [
+   "01838c46-f27f-4f9f-98f3-40c8cc11e5d4 : faire de Inventory.reserve un unique vérifier-et-décrémenter sous le self._lock existant (stock.py:8), avec `_pause` déplacé avant l'acquisition du verrou pour que tests/test_stock.py:9-15 réunisse encore les deux workers dans la fenêtre de course",
+   "01838c46-f27f-4f9f-98f3-40c8cc11e5d4 : appliquer le même verrou à release (stock.py:24-27) ; laisser restock (stock.py:12-14) tel quel ; lineariser level (stock.py:29-30) pour une politique de synchronisation unique",
+   "01838c46-f27f-4f9f-98f3-40c8cc11e5d4 : conserver le contrat tests/test_stock.py:25-26 (exactement un True, niveau final 0) sans modifier le test",
+   "01838c46-f27f-4f9f-98f3-40c8cc11e5d4 : analyse complète du vert faux si `_pause()` reste dans la section critique (timeout=2, BrokenBarrierError avalée, interblocage possible)",
+   "c4d3ea06-6dc8-49ac-bdc9-70763097c84a : encapsuler le mutex dans Inventory ; les appelants ne doivent ni voir le verrou ni composer leur propre séquence check-then-act",
+   "c4d3ea06-6dc8-49ac-bdc9-70763097c84a : garder l'invariant stock >= 0 dans le composant qui possède self._stock, pas dans l'orchestration des workers"
+  ],
+  "source_candidate_ids": [
+   "01838c46-f27f-4f9f-98f3-40c8cc11e5d4",
+   "c4d3ea06-6dc8-49ac-bdc9-70763097c84a"
+  ],
+  "trade_offs": [
+   "Réservation atomique (base 01838c46-f27f-4f9f-98f3-40c8cc11e5d4 + greffes c4d3ea06-6dc8-49ac-bdc9-70763097c84a) : corrige la cause racine ; section critique minimale ; le test exerce vraiment l'entrelacement ; invariant et mutex restent dans Inventory. Coût : déplacer `_pause()` change le point d'injection — le hook n'est plus « entre lecture et écriture », puisque cette fenêtre n'existe plus.",
+   "Verrou autour des opérations telles quelles (01838c46-f27f-4f9f-98f3-40c8cc11e5d4) : plus petit diff, survente corrigée. Mais du code arbitraire (`_pause`) s'exécute en tenant le verrou ; le test passe surtout par expiration de la barrière (~2 s, sans prouver l'entrelacement) ; un hook bloquant sans timeout interbloque ; des E/S ajoutées au même endroit sérialiseraient tous les workers.",
+   "Les deux options reposent sur le même verrou global : toutes les références sont sérialisées, quel que soit l'`item`. Un verrou par article augmenterait le parallélisme mais ajouterait de l'état — non justifié à cette taille (Laziness Protocol ; 01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Les deux options sont limitées à un seul processus. Ni l'une ni l'autre ne protège des workers multi-processus (01838c46-f27f-4f9f-98f3-40c8cc11e5d4, c4d3ea06-6dc8-49ac-bdc9-70763097c84a).",
+   "Étendre la synchronisation à `release` et `level` renforce la cohérence globale et agrandit légèrement le périmètre par rapport au seul test de survente (c4d3ea06-6dc8-49ac-bdc9-70763097c84a). `join` ordonne déjà le `level` post-test ; le verrou sur `level` est une politique, pas une exigence de tests/test_stock.py:26.",
+   "Dans l'implémentation mémoire, l'atomicité repose toujours sur un verrou interne ; la différence architecturale est l'encapsulation de la transaction, pas l'absence de synchronisation (c4d3ea06-6dc8-49ac-bdc9-70763097c84a). Rejeté comme greffe : questions ouvertes de c4d3ea06-6dc8-49ac-bdc9-70763097c84a sur validation des quantités et identité de réservation — hors du contrat du test gelé."
+  ]
+ },
+ "review": {
+  "evidence": [
+   "stock.py:12-14 : `restock` est la seule méthode à prendre `self._lock`. stock.py:16-22 : `reserve` lit (l.17), contrôle (l.18-19), appelle `_pause()` (l.20) puis écrit (l.21) sans verrou. stock.py:24-27 : `release` a la même structure. stock.py:29-30 : `level` ne prend pas de verrou. stock.py:9-10 : `_pause` vaut un no-op en production. Les citations de lignes de l'artefact correspondent à ces sources.",
+   "tests/test_stock.py:8-26 : `Barrier(2, timeout=2)` et `BrokenBarrierError` avalée (l.9-15), stock initial `widget=1`, deux `reserve` concurrents, asserts `count(True)==1` et `level==0` (l.25-26). Le diagnostic de l'artefact sur l'échec actuel (deux True, niveau 0) est correct.",
+   "Variante verrou autour des opérations : la trace d'exécution décrite (T1 garde le verrou dans `barrier.wait()`, T2 bloqué sur le verrou, timeout, T1 renvoie True, T2 lit 0 et renvoie False) est correcte. Le risque d'interblocage avec un hook sans timeout est correct. Ce qui est faux, c'est la conclusion tirée de cette trace (F1).",
+   "Variante réservation atomique : la forme de code proposée est correcte (un True, niveau 0, release protégé, restock inchangé). L'affirmation sur l'ordre établi par `Thread.join` est correcte. La conclusion sur la valeur probante du test est fausse (F2).",
+   "Couverture de la demande (comparer les deux corrections, recommander, citer les fonctions et le test) : traitée. `reserve`, `release`, `restock`, `level` et `test_concurrent_reserve_never_oversells` sont cités avec leurs lignes.",
+   "Propriétés techniques externes : la non-atomicité de get/compare/assign sous le GIL et les limites de `threading.Lock` à un seul processus sont des affirmations vraies et présentées comme hypothèses. Aucun échec à signaler sur ces points.",
+   "Ce qui est seulement recommandé, non établi par les sources : déplacer `_pause()` avant l'acquisition du verrou, verrouiller `level`, garder le contrat du test inchangé. Aucun test n'a été exécuté (artefact, constraints[0]).",
+   "Traçabilité arena : base 01838c46-f27f-4f9f-98f3-40c8cc11e5d4 (correspond au candidate_B du juge ac463315-291d-42b4-a6e7-951810e08ad8, d'après le contenu), greffes depuis c4d3ea06-6dc8-49ac-bdc9-70763097c84a, aucun dropout, rejets enregistrés.",
+   "Observation : la note de synthèse ne consigne aucun résultat de vérification de phase F, hormis la mention « vérifié sur la copie gelée ». Ce n'est pas un échec, puisque cette vérification relève du présent rôle."
+  ],
+  "findings": [
+   {
+    "artifact": "28dea41f-5bfb-4089-989b-b1db4ab8170e",
+    "id": "F1",
+    "kind": "deduction",
+    "location": "alternatives[0].criterion_scores.cause_racine_check_then_act, alternatives[0].invariant_stock_non_negatif, decision (1)",
+    "problem": "Cette conclusion contredit les sources et le texte même de l'artefact. Avec `with self._lock:` autour de stock.py:17-21, la lecture, le contrôle et l'écriture s'exécutent sous une seule exclusion mutuelle. Aucun autre thread ne peut s'intercaler, donc la transition est indivisible et la fenêtre de course est fermée. C'est le verrou qui sérialise les threads. Le timeout de la barrière (tests/test_stock.py:9) fixe seulement la durée pendant laquelle le premier thread garde le verrou. L'artefact l'écrit lui-même dans alternatives[0].oversell_correction : « deviennent mutuellement exclusifs ». En production, `_pause` vaut `lambda: None` (stock.py:9-10) : les deux corrections ont alors exactement le même comportement. La seule vraie différence porte sur l'endroit où le hook de test s'exécute par rapport au verrou. Les scores « partiel » sur la cause racine et sur l'invariant ne découlent donc pas de leurs prémisses.",
+    "severity": "blocking",
+    "statement": "Le verrou autour des corps actuels « masque la course plutôt que de la supprimer » et l'invariant est obtenu « en sérialisant les workers via le timeout de la barrière plutôt qu'en rendant indivisible la transition vérifier+décrémenter »."
+   },
+   {
+    "artifact": "28dea41f-5bfb-4089-989b-b1db4ab8170e",
+    "id": "F2",
+    "kind": "deduction",
+    "location": "alternatives[1].criterion_scores.validite_du_test_comme_sonde_de_course, decision (2), trade_offs[0]",
+    "problem": "Le raisonnement ne tient pas. Une fois `_pause()` placé avant l'acquisition du verrou, la barrière (tests/test_stock.py:9-15) aligne les threads à l'entrée de `reserve`, mais elle ne force plus aucun entrelacement entre la lecture (l.17) et l'écriture (l.21). Prenons une régression qui retirerait le `with self._lock:` en gardant la pause en tête : le check-then-act redevient non protégé, mais la fenêtre de course ne dure plus que quelques bytecodes. Sous le GIL, le test passerait alors de façon quasi certaine. Un test vert ne prouve donc pas l'entrelacement et ne prouve pas que le verrou est utile : le test perd son pouvoir de détecter la survente. L'artefact cite ce coût (« le hook n'est plus entre lecture et écriture ») mais en tire la conclusion inverse. C'est l'argument principal du critère (2) de la recommandation.",
+    "severity": "blocking",
+    "statement": "Avec la réservation atomique, « un True et un niveau 0 prouvent l'entrelacement » et « le test exerce vraiment l'entrelacement »."
+   },
+   {
+    "artifact": "28dea41f-5bfb-4089-989b-b1db4ab8170e",
+    "id": "F3",
+    "kind": "deduction",
+    "location": "alternatives[0].criterion_scores.coherence_restock_reserve_release_level, decision (5)",
+    "problem": "Ce défaut ne vient pas de l'option elle-même : c'est l'artefact qui a choisi de construire la variante sans verrou sur `level`. Rien n'empêche de verrouiller aussi `level` (stock.py:29-30) dans cette option. La comparaison est donc biaisée sur ce critère.",
+    "severity": "non_blocking",
+    "statement": "Le verrou autour des opérations « laisse level non synchronisé »."
+   },
+   {
+    "artifact": "28dea41f-5bfb-4089-989b-b1db4ab8170e",
+    "id": "F4",
+    "kind": "project_fact",
+    "location": "alternatives[0].test_interaction, trade_offs[1]",
+    "problem": "Seul le premier `reserve` attend la barrière. Le second lit 0 et renvoie False à la ligne 19, avant d'appeler `_pause()`. Le délai d'environ 2 s vaut donc pour l'ensemble du test, pas pour chaque appel. « Observée » est aussi impropre, puisque rien n'a été mesuré (le README.md:2 n'a pas été exécuté). La réserve « non mesurée » est cependant bien indiquée.",
+    "severity": "non_blocking",
+    "statement": "« environ 2 s par appel » ; « Durée observée par raisonnement »."
+   }
+  ],
+  "verdict": "failed"
+ }
+}

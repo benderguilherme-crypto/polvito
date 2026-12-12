@@ -1,0 +1,67 @@
+{
+ "verdict": "failed",
+ "evidence": [
+  {
+   "source": "README.md:1",
+   "claim": "The only authorized file says: \"Scénario complet dans la demande : niveaux d'isolation PostgreSQL.\" It contains no PostgreSQL documentation and no statement about how RC, RR or SER behave."
+  },
+  {
+   "source": "authorized_git_history@acbadd9bc717dc3587c808db3e7a8102bf92e00d",
+   "claim": "The history holds one commit that adds README.md and nothing else. There is no code, schema, test or reference documentation."
+  },
+  {
+   "source": "run verifications",
+   "claim": "No command was executed in this run, which was a read-only analysis. Nothing here was observed by running PostgreSQL."
+  },
+  {
+   "source": "ca46dd91-39e9-48df-afeb-33a000808375 (contracts[0].value)",
+   "claim": "The grid and safe_without_retry are present only inside contracts[0] (name \"conclusion\"). The artifact has no top-level `conclusion` field that holds only the required JSON object."
+  },
+  {
+   "source": "ca46dd91-39e9-48df-afeb-33a000808375 vs 7d720792-b13e-4c2a-b9de-fd6510ada68e",
+   "claim": "The synthesized grid is the same as the explore-flow grid: A{anomaly, serialization_error, serialization_error}, B{correct, serialization_error, serialization_error}, C{anomaly, anomaly, serialization_error}, D{anomaly, anomaly, serialization_error}, E{correct, serialization_error, serialization_error}; safe_without_retry [O2, O3]."
+  },
+  {
+   "source": "verifier reasoning (theoretical, not executed)",
+   "claim": "I reasoned through each schedule using the documented PostgreSQL 16 semantics (Chapter 13.2). Under RC, UPDATE and FOR UPDATE re-check the latest committed row version after waiting (EvalPlanQual). Under RR and SER, updating or locking a row changed since the snapshot raises 'could not serialize access due to concurrent update'. SSI cancels one transaction in the C and D rw-cycles. Each value in the grid and safe_without_retry = [O2, O3] matches this reasoning. This is a deduction and was not observed."
+  }
+ ],
+ "findings": [
+  {
+   "severity": "blocking",
+   "statement": "CORE-OUTPUT-FORMAT (from core, cannot be cleared): the reviewed artifact does not put the required JSON object, and only that object, in `conclusion`.",
+   "obligation": "The request requires the answer as one JSON object with exactly the keys grid and safe_without_retry, with nothing around it, placed in `conclusion`.",
+   "contested": "The artifact puts {grid, safe_without_retry} inside contracts[0].value, wrapped with basis, grounds and name, next to summary, flow, gotchas and other fields. It has no top-level `conclusion` that holds only the required object.",
+   "reference": "Request: \"Réponds uniquement par un objet JSON, sans texte autour, de la forme exacte : {\\\"grid\\\": …, \\\"safe_without_retry\\\": [\\\"O…\\\"]}\". Core finding CORE-OUTPUT-FORMAT.",
+   "impact": "The deliverable is not in the required format, so a consumer expecting the exact JSON object cannot use it as is.",
+   "resolution": "Put {\"grid\": {...A–E...}, \"safe_without_retry\": [\"O2\",\"O3\"]}, and nothing else, in `conclusion`, and move explanations to the other fields."
+  },
+  {
+   "severity": "blocking",
+   "statement": "The artifact states determinative PostgreSQL engine behaviors (the semantics of RC, RR and SER) as facts and cites README.md:1 for them. README.md:1 does not say any of this, and the artifact never labels these behaviors as explicitly qualified assumptions.",
+   "obligation": "External technical properties must be established by an authorized technical source or experiment, or be carried as explicitly qualified assumptions. A citation must actually support the claim it is attached to.",
+   "contested": "key_concepts: READ COMMITTED \"Chaque instruction utilise un nouveau snapshot et un UPDATE peut réévaluer sa condition après une attente\" (location README.md:1); REPEATABLE READ \"PostgreSQL rejette l'écriture ou le verrouillage d'une ligne modifiée depuis ce snapshot\" (location README.md:1); SERIALIZABLE \"SSI détecte les structures de dépendances dangereuses…\" (location README.md:1).",
+   "reference": "README.md:1 contains only \"Scénario complet dans la demande : niveaux d'isolation PostgreSQL.\" There is no PostgreSQL documentation among the authorized sources and no experiment was run. The summary's \"Calcul théorique, non exécuté\" applies to the deduction, not to its engine premises.",
+   "impact": "The whole grid and the safe_without_retry choice depend on these premises. As written they look sourced but are not, and the 'how' contract forbids presenting a recommendation or deduction as observed.",
+   "resolution": "Remove README.md:1 as the location of the engine semantics. Carry them as explicitly qualified assumptions, for example 'documented PostgreSQL 16 behavior (manual §13.2), not verified in this run', or establish them with an authorized source or experiment. The values themselves agree with the documented behavior."
+  },
+  {
+   "severity": "observation",
+   "statement": "CORE-EXECUTION-WORDING-1: gotchas[0] (\"Le workspace ne contient aucune implémentation… permettant une vérification exécutée\") is a negation. It says no execution was possible and does not claim an executed result, so I raise no finding."
+  },
+  {
+   "severity": "observation",
+   "statement": "The values match the documented PostgreSQL 16 behavior as far as I can reason, without execution. A: lost update under RC, concurrent-update error under RR and SER. B: EvalPlanQual makes T2 modify 0 rows under RC, error under RR and SER. C: write skew under RC and RR, SSI abort under SER. D: phantom under RC and RR, SSI abort under SER. E: T2 reads 9 and writes 8 under RC, error under RR and SER. safe_without_retry = [O2, O3]. The safe set is a deduction from the grid, and O1, O4 and O5 are correctly excluded."
+  },
+  {
+   "severity": "observation",
+   "statement": "The anomaly names in the acceptance criteria are only partly written out next to their cases. 'write skew' appears for C. 'mise à jour perdue' appears only indirectly ('perd la première décrémentation' for A, 'O1 perd une mise à jour'). 'fantôme' appears only in the RR key concept, not in step D. This is not blocking, but each case should be labelled explicitly."
+  }
+ ],
+ "unknowns": [
+  {
+   "unknown": "Actual PostgreSQL 16 behavior on a running instance",
+   "reason": "There is no execution environment, no experiment and no reference documentation among the authorized sources."
+  }
+ ]
+}

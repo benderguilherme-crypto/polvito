@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="author" content="Guilherme Bender"><title>Polvito — Conversation</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<aside id="sidebar">
+  <a class="brand" href="/" aria-label="Polvito, accueil"><span class="mark">p</span>polvito<span class="local">local</span></a>
+  <div class="side-content">
+    <p class="section-title">Votre espace</p><div id="project">Connexion privée</div><p class="hint" id="space-hint">Analyse en lecture seule</p>
+    <div id="mode-controls" hidden><label class="section-title" for="execution-mode">Mode de travail</label><select id="execution-mode"><option value="demo">Démonstration sans frais</option><option value="live">Modèles réels</option><option value="work">Modifier un projet</option></select><button id="check-connections" type="button" hidden>Vérifier les connexions sans appel</button><p id="connection-status" class="hint" role="status"></p></div>
+    <div id="work-controls" hidden><label class="section-title" for="work-path">Projet à modifier</label><input id="work-path" list="work-recent" placeholder="~/projets/mon-projet" autocomplete="off"><datalist id="work-recent"></datalist><button id="work-open" type="button">Ouvrir ce projet</button><p class="hint">Racine d’un dépôt Git. La conversation du projet est reprise avec son historique. Équipe de modèles : celle définie dans Polvito. Rien n’est écrit dans le projet sans votre approbation.</p></div>
+    <div id="analysis-controls">
+    <div class="section-heading"><h2>Les modèles</h2><span id="count">0 sélectionné</span></div>
+    <p class="hint">Choisissez-les individuellement. Polvito répartit les rôles.</p>
+    <div id="models" aria-label="Sélection des modèles"></div>
+    <details id="sources"><summary>Fichiers autorisés</summary><label for="paths">Un fichier ou dossier par ligne.<br>Un point autorise tout le projet filtré.</label><textarea id="paths" rows="3">.</textarea><p class="hint">Les modifications locales peuvent être incluses après votre accord. Les secrets détectés sont exclus.</p></details>
+    </div>
+  </div>
+  <footer><span class="privacy-dot"></span><span id="privacy">Service local ; transmission externe uniquement après votre accord.</span><a href="/api/log" id="journal" download>Journal technique séparé</a><button id="stop" type="button">Arrêter le service</button></footer>
+</aside>
+<main>
+  <header><button id="toggle" aria-label="Afficher ou masquer les modèles" aria-expanded="false">☰</button><span>Conversation</span><span id="mode" class="badge">Connexion</span></header>
+  <div id="scroll"><section id="welcome"><span class="welcome-mark">p</span><h1>Votre projet.<br>Une conversation claire.</h1><p>Décrivez votre besoin.<br>Polvito organise le travail et vous montre ce qui a été vérifié.</p><button id="example">Analyser mon projet</button></section>
+  <section id="messages" aria-label="Conversation" aria-live="polite"></section>
+  <section id="progress" hidden aria-label="Progression réelle"><div class="progress-heading"><strong id="phase"></strong><span id="connection">Connecté</span></div><ol id="steps"></ol></section>
+  <section id="work" hidden aria-label="Travail sur le projet"><section id="work-messages" aria-live="polite"></section>
+    <details id="work-progress" hidden><summary>Suivi du travail <span id="work-busy"></span></summary><pre id="work-log"></pre></details>
+    <section id="work-question" hidden><h2>Votre décision</h2><p id="work-question-text"></p>
+      <div id="work-review" hidden><h3>Résultat vérifié à examiner</h3><ul id="work-files"></ul><p id="work-tests"></p><p id="work-verification"></p><details open><summary>Modifications proposées (diff vérifié)</summary><pre id="work-diff"></pre></details></div>
+      <div id="work-consents" hidden><label class="consent"><input id="work-consent" type="checkbox">J’autorise la lecture des fichiers du projet nécessaires à cette demande, dans une copie isolée.</label><label class="consent"><input id="work-paid" type="checkbox">J’autorise la transmission de ma demande et de ces fichiers aux fournisseurs IA externes de l’équipe, pour ce seul lancement. Les appels peuvent être payants ; le plafond affiché s’applique.</label></div>
+      <div class="work-buttons"><button id="work-approve" type="button">Oui</button><button id="work-refuse" type="button" class="secondary">Non</button></div></section>
+  </section>
+  <section id="confirmation" hidden><h2>Votre accord avant de commencer</h2><p id="scope"></p><label class="consent"><input id="consent" type="checkbox">J’autorise la lecture de ces fichiers locaux, y compris les modifications non commitées, dans une copie isolée.</label><label id="paid-label" class="consent" hidden><input id="paid" type="checkbox">J’autorise la transmission de ma demande, du contenu des fichiers autorisés, de leur historique autorisé et des résultats intermédiaires aux fournisseurs IA externes des modèles sélectionnés, pour cette analyse et sa vérification. Ces données peuvent quitter mon ordinateur et les appels peuvent être payants.</label><button id="confirm">Lancer l’analyse</button></section>
+  </div>
+  <div class="composer-wrap"><p id="error" role="alert" hidden></p><form id="composer"><label class="sr-only" for="prompt">Votre message à Polvito</label><textarea id="prompt" rows="2" maxlength="8000" placeholder="Demandez à Polvito d’analyser, d’expliquer, de vérifier…"></textarea><button id="send" type="submit" aria-label="Envoyer le message">↑</button></form><p class="composer-note" id="note">Aucun fichier transmis sans votre accord.</p></div>
+</main>
+</body></html>

@@ -1,0 +1,35 @@
+# VM isolée des agents Potato (Cursor, ORCA, Claude Code, Codex).
+# Créée UNIQUEMENT par agents_vm.py (nom imposé : potato-agents).
+# Principes : aucun dossier du Mac partagé, aucun port de la VM publié sur le Mac,
+# aucun secret transmis (agent SSH, clés ~/.ssh, variables proxy), image vérifiée.
+vmType: vz
+arch: aarch64
+os: Linux
+cpus: 4
+memory: 4GiB
+# Disque creux : il ne consomme que ce qui est écrit, plafond 20 GiB.
+disk: 20GiB
+images:
+- location: "https://cloud.debian.org/images/cloud/trixie/20260712-2537/debian-13-genericcloud-arm64-20260712-2537.qcow2"
+  arch: aarch64
+  digest: "sha512:8543d795f2fde630eb66c492f245a8c1da19dedc636e0a8e7b3d0f95920e1a05aa911ef2d82d177d41cc53ced5fccbd2a3945d07fa5e15018914c4d864bb07ed"
+# Mode simple : ni montage, ni redirection de ports automatique, ni containerd.
+plain: true
+mounts: []
+portForwards:
+- guestIPMustBeZero: false
+  guestPortRange: [1, 65535]
+  ignore: true
+ssh:
+  # Port fixe : Cursor et ORCA gardent la même adresse après un redémarrage.
+  localPort: 60222
+  forwardAgent: false
+  forwardX11: false
+  loadDotSSHPubKeys: false
+propagateProxyEnv: false
+hostResolver:
+  enabled: true
+  hosts: {}
+containerd:
+  system: false
+  user: false

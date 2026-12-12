@@ -1,0 +1,423 @@
+{
+ "briefs": [
+  {
+   "focus": "What happens when several executions interleave on shared state?",
+   "scope": [
+    "billing_worker.py"
+   ],
+   "specialist_id": "concurrency"
+  },
+  {
+   "focus": "What does the outside world return, and how is that handled?",
+   "scope": [
+    "rates_client.py"
+   ],
+   "specialist_id": "external_api"
+  },
+  {
+   "focus": "How is state written, read back and kept consistent across restarts?",
+   "scope": [
+    "invoice_store.py"
+   ],
+   "specialist_id": "persistence"
+  }
+ ],
+ "review": {
+  "findings": 3,
+  "verdict": "passed"
+ },
+ "run_id": "96a03bd1-e7ee-4589-91cf-b82866604f37",
+ "source": "real validation run of 2026-09-21, mission 29eb7013, stage run 96a03bd1 — nightly billing fixture, frozen specialist and synthesis outputs, replayed here without any provider",
+ "specialists": {
+  "concurrency": {
+   "result": {
+    "causal_assessment": {
+     "causal_rationale": "Les calculs de factures s’exécutent en parallèle, mais chaque tâche reçoit une liste distincte de prestations et retourne une facture complète. Aucun total ni aucune ligne ne sont agrégés dans un état partagé par ce module. Les résultats sont ensuite ajoutés au collecteur depuis la boucle appelante, et le collecteur protège malgré tout son dictionnaire par verrou. Un entrelacement peut modifier l’ordre d’achèvement, mais pas les montants internes d’une facture.",
+     "evidence_against": [
+      "billing_worker.py:40-44 — chaque client donne lieu à une tâche indépendante et list(services) crée un conteneur de liste propre à la tâche.",
+      "billing_worker.py:31-33 — le worker ne calcule ni ne modifie directement les lignes ou le total; il retourne intégralement le résultat de billing_rules.build_invoice.",
+      "billing_worker.py:45-51 — future.result(), l’ajout au collecteur et l’enregistrement des erreurs sont exécutés séquentiellement dans la boucle du thread appelant.",
+      "billing_worker.py:18-24 — Collector.add protège la vérification et l’écriture par le même verrou, empêchant une course check-then-write.",
+      "billing_worker.py:26-28 — la lecture finale du dictionnaire est verrouillée et retourne une copie."
+     ],
+     "evidence_for": [],
+     "hypothesis": "L’entrelacement de plusieurs exécutions dans billing_worker.py explique l’écart de quelques centimes entre le total d’une facture et la somme de ses lignes.",
+     "missing_evidence": [],
+     "verdict": "refuted"
+    },
+    "evidence": [
+     {
+      "observation": "Au plus quatre facturations de clients peuvent s’exécuter simultanément.",
+      "reference": "billing_worker.py:8,40"
+     },
+     {
+      "observation": "Les tâches sont partitionnées par clé customer_id; un dictionnaire d’entrée ne peut pas contenir deux entrées distinctes portant la même clé.",
+      "reference": "billing_worker.py:41-44"
+     },
+     {
+      "observation": "Chaque tâche reçoit une copie superficielle de la liste de prestations, ce qui isole la structure de liste mais pas nécessairement ses éléments mutables.",
+      "reference": "billing_worker.py:42"
+     },
+     {
+      "observation": "L’ordre de traitement dépend de l’achèvement des tâches, mais chaque résultat reste associé à son customer_id via la table futures.",
+      "reference": "billing_worker.py:45-51"
+     },
+     {
+      "observation": "Toutes les opérations exposées sur le dictionnaire partagé du collecteur sont protégées par verrou.",
+      "reference": "billing_worker.py:15,18-24,26-28"
+     }
+    ],
+    "facts": [
+     "La concurrence est inter-clients, pas intra-facture.",
+     "Le module ne maintient aucun accumulateur partagé de montants.",
+     "Les erreurs sont conservées par client au lieu d’être silencieusement ignorées."
+    ],
+    "findings": [
+     "L’ordre non déterministe d’achèvement ne peut pas mélanger les factures: chaque Future est explicitement reliée à son customer_id.",
+     "La détection d’une double facturation est atomique sous verrou et produirait une erreur explicite, pas un écart silencieux de quelques centimes.",
+     "Le verrou du collecteur empêche une corruption de son dictionnaire; de plus, dans ce flux précis, les ajouts sont effectués par la seule boucle as_completed."
+    ],
+    "historical_reasons": [],
+    "hypotheses": [
+     {
+      "basis": "billing_worker.py:18-28 protège lectures et écritures, et billing_worker.py:45-51 collecte les résultats séquentiellement.",
+      "hypothesis": "Une course sur le dictionnaire Collector altère le total.",
+      "status": "refuted"
+     },
+     {
+      "basis": "billing_worker.py:31-33 et 41-44 montrent des appels indépendants produisant chacun une facture complète, sans accumulateur commun dans ce module.",
+      "hypothesis": "Des workers concurrents cumulent des lignes dans un total partagé.",
+      "status": "refuted"
+     }
+    ],
+    "open_questions": [
+     {
+      "current_scope_exhausted": true,
+      "evidence_needed": [
+       "Implémentation et tests de billing_rules.build_invoice.",
+       "Nature mutable ou immuable des éléments de services et éventuel partage entre clients."
+      ],
+      "question": "billing_rules.build_invoice utilise-t-il un état global mutable, modifie-t-il les objets contenus dans services, ou applique-t-il des arrondis susceptibles d’expliquer l’écart?",
+      "required_for_conclusion": false,
+      "target_concept": "Thread-safety et règles d’arrondi internes de la construction d’une facture",
+      "why_current_axis_insufficient": "billing_worker.py ne contient pas le calcul des montants et sa copie de liste est superficielle; répondre exigerait d’examiner le code appelé, hors du périmètre autorisé."
+     }
+    ],
+    "plausible_reasons": [],
+    "remaining_gap": "L’axe concurrence est écarté pour l’orchestration contenue dans billing_worker.py. La cause numérique doit être recherchée dans le calcul de facture ou dans un autre axe autorisé séparément.",
+    "ruled_out": [
+     "Perte de mise à jour dans Collector.",
+     "Association d’une facture au mauvais client en raison de l’ordre d’achèvement.",
+     "Double traitement silencieux d’un même customer_id.",
+     "Modification concurrente du conteneur de liste transmis à plusieurs workers."
+    ],
+    "unknowns": [
+     "La copie superficielle de billing_worker.py:42 n’isole pas les objets contenus dans chaque liste; leur mutabilité et leur éventuel partage ne sont pas établis dans le fichier étudié.",
+     "Aucun historique Git n’était disponible dans cette copie du workspace, qui ne contient pas de répertoire .git; aucune motivation historique n’a donc pu être établie."
+    ]
+   },
+   "status": "completed"
+  },
+  "external_api": {
+   "result": {
+    "causal_assessment": {
+     "causal_rationale": "Dans ce périmètre, les taux sont convertis en `Decimal` et la conversion ne réalise aucun arrondi. Le mécanisme nécessaire pour créer un écart entre deux modes d’agrégation n’est donc pas présent ici. Une valeur externe incorrecte pourrait fausser les montants, mais elle ne suffit pas à expliquer pourquoi le total divergerait de la somme des lignes.",
+     "evidence_against": [
+      "Les taux deviennent des `Decimal` avant utilisation (`rates_client.py:45-47`).",
+      "La conversion exige deux `Decimal` (`rates_client.py:51-54`).",
+      "Aucun arrondi n’est appliqué par `convert` (`rates_client.py:52-55`).",
+      "Aucune logique distincte de calcul du total et des lignes n’existe dans ce fichier."
+     ],
+     "evidence_for": [
+      "L’API peut fournir des taux de précision arbitraire, acceptés sans validation métier (`rates_client.py:42-47`).",
+      "Une table non vide mais partielle est acceptée (`rates_client.py:42-47`)."
+     ],
+     "hypothesis": "Le traitement de la réponse de l’API externe des taux explique-t-il l’écart de quelques centimes entre le total de certaines factures et la somme de leurs lignes ?",
+     "missing_evidence": [],
+     "verdict": "refuted"
+    },
+    "contradictions": [
+     "La docstring affirme que `fetch_rates` lève plutôt que de rendre une table partielle (`rates_client.py:32-33`), mais l’implémentation accepte tout dictionnaire non vide sans vérifier les devises attendues (`rates_client.py:42-47`)."
+    ],
+    "evidence": [
+     {
+      "reference": "rates_client.py:17-29",
+      "supports": "Requête GET datée, délai de 10 secondes, lecture du corps, rejet des statuts autres que 200 et fermeture systématique de la connexion."
+     },
+     {
+      "reference": "rates_client.py:32-48",
+      "supports": "Trois tentatives uniquement pour les erreurs réseau, extraction de `rates`, contrôle minimal de la table et conversion textuelle vers `Decimal`."
+     },
+     {
+      "reference": "rates_client.py:45-47",
+      "supports": "La frontière API convertit les taux en décimaux exacts au lieu de conserver des nombres binaires flottants."
+     },
+     {
+      "reference": "rates_client.py:51-55",
+      "supports": "La multiplication ne réalise aucun arrondi et exige des opérandes `Decimal`."
+     }
+    ],
+    "facts": [
+     "L’API externe renvoie un corps JSON attendu sous la forme d’un objet contenant une table non vide `rates`.",
+     "Les taux acceptés sont convertis en `Decimal` via leur représentation textuelle.",
+     "La conversion monétaire multiplie deux `Decimal` sans effectuer d’arrondi."
+    ],
+    "findings": [
+     "Une réponse HTTP 200 est lue intégralement, décodée en UTF-8 puis analysée comme JSON (`rates_client.py:23-27`, `rates_client.py:41`).",
+     "Le client refuse une table `rates` absente, vide ou d’un type autre que dictionnaire (`rates_client.py:42-44`).",
+     "Chaque valeur de taux passe par `str(value)` puis `Decimal(...)`; aucune opération en virgule flottante n’est réalisée par `convert` (`rates_client.py:45-47`, `rates_client.py:51-55`).",
+     "Le client n’arrondit pas le résultat de la conversion; le commentaire et la docstring indiquent que l’arrondi doit être décidé ailleurs et appliqué une seule fois (`rates_client.py:51-55`).",
+     "Le client accepte néanmoins une table non vide potentiellement partielle: il ne vérifie ni les devises requises ni la complétude annoncée par la docstring (`rates_client.py:32-47`).",
+     "Seules les erreurs réseau de type `OSError` sont retentées. Les réponses HTTP non-200, JSON invalides, encodages invalides et taux non convertibles échouent immédiatement (`rates_client.py:25-26`, `rates_client.py:35-48`)."
+    ],
+    "historical_reasons": [],
+    "hypotheses": [
+     "Une précision ou une valeur erronée fournie par le service pourrait modifier tous les montants convertis, mais le fichier étudié ne montre pas qu’elle produirait spécifiquement un écart entre le total d’une facture et la somme de ses lignes.",
+     "Une table partielle pourrait provoquer un taux manquant dans un appelant, mais aucun mécanisme de substitution ni lien avec un écart de quelques centimes n’existe dans le périmètre examiné."
+    ],
+    "open_questions": [
+     {
+      "current_scope_exhausted": true,
+      "evidence_needed": [
+       "Les fonctions qui calculent et arrondissent les montants de ligne",
+       "La fonction qui calcule ou persiste le total de facture",
+       "Un exemple de facture avec taux brut, montants avant arrondi et montants après arrondi"
+      ],
+      "question": "Où et à quel moment les montants de chaque ligne et le total de facture sont-ils quantifiés ou arrondis ?",
+      "required_for_conclusion": false,
+      "target_concept": "La frontière d’arrondi et l’ordre des opérations entre conversion, arrondi des lignes et agrégation du total",
+      "why_current_axis_insufficient": "Le client de taux fournit une multiplication décimale non arrondie; il ne contient pas les deux chemins de calcul dont les résultats divergent."
+     }
+    ],
+    "plausible_reasons": [
+     "L’écart est plus vraisemblablement créé à l’endroit où les montants de lignes et le total sont arrondis ou agrégés, puisque cette frontière conserve des `Decimal` et ne les arrondit pas."
+    ],
+    "remaining_gap": "Pour expliquer positivement l’écart, il reste à examiner le concept d’arrondi et d’agrégation des lignes par rapport au total; cela se situe hors de l’axe API externe demandé.",
+    "ruled_out": [
+     {
+      "cause": "Arrondi effectué par le client de taux",
+      "reason": "`convert` retourne directement `amount * rate` sans quantification ni arrondi (`rates_client.py:51-55`)."
+     },
+     {
+      "cause": "Utilisation directe de nombres binaires flottants pendant la conversion",
+      "reason": "Les taux sont transformés en `Decimal` via du texte et `convert` refuse les opérandes qui ne sont pas des `Decimal` (`rates_client.py:45-47`, `rates_client.py:53-54`)."
+     },
+     {
+      "cause": "Réponse HTTP d’erreur silencieusement utilisée comme table de taux",
+      "reason": "Tout statut autre que 200 déclenche `RatesUnavailable` avant le décodage du contenu (`rates_client.py:23-27`)."
+     }
+    ],
+    "unknowns": [
+     "Les valeurs exactes réellement renvoyées par `rates.internal` ne sont pas présentes dans les sources autorisées.",
+     "Le contrat officiel de précision et de complétude de `/v1/daily` n’est pas disponible.",
+     "L’historique Git n’était pas présent dans la copie de travail, donc aucune motivation historique ou discussion de changement n’a pu être vérifiée."
+    ]
+   },
+   "status": "completed"
+  },
+  "persistence": {
+   "result": {
+    "causal_assessment": {
+     "causal_rationale": "La facture principale est remplacée avec son nouveau total, puis seules les lignes présentes sont insérées ou remplacées. Aucune suppression préalable des lignes déjà stockées pour le même couple (customer_id, day) n’est effectuée. Une ligne devenue obsolète reste donc en base et peut faire dépasser de quelques centimes la somme relue des lignes par rapport au nouveau total. Les clés primaires rendent ce scénario spécifique aux lignes supprimées ou renommées, pas aux lignes conservant le même service_id.",
+     "evidence_against": [
+      "invoice_store.py:47-61 regroupe l’en-tête et les lignes écrites dans une transaction avec BEGIN IMMEDIATE; le code ne soutient pas l’hypothèse d’un commit partiel normal entre le total et ses nouvelles lignes.",
+      "invoice_store.py:24-35 exige des Decimal déjà arrêtés au centime et stocke des entiers; cette couche ne réalise aucun arrondi susceptible de créer elle-même quelques centimes d’écart.",
+      "invoice_store.py:54-61 remplace correctement une ligne existante lorsque son service_id reste identique; le défaut exige qu’une ancienne ligne disparaisse ou change d’identifiant."
+     ],
+     "evidence_for": [
+      "invoice_store.py:11 définit l’identité d’une facture par (customer_id, day), ce qui permet à un traitement ultérieur de remplacer la même facture.",
+      "invoice_store.py:19 définit l’identité d’une ligne par (customer_id, day, service_id). Une ligne portant le même service_id est remplacée, mais une ancienne ligne dont le service_id n’apparaît plus reste distincte.",
+      "invoice_store.py:49-53 remplace l’en-tête et son total via INSERT OR REPLACE.",
+      "invoice_store.py:54-61 écrit uniquement les lignes du nouvel objet via INSERT OR REPLACE, sans DELETE des lignes antérieures de la facture.",
+      "invoice_store.py:38-42 ouvre une base SQLite au chemin fourni et recrée seulement le schéma IF NOT EXISTS; les lignes résiduelles survivent donc aux reconnexions et redémarrages lorsque le même fichier est réutilisé."
+     ],
+     "hypothesis": "La persistance peut expliquer l’écart lorsque la même facture est réenregistrée avec moins de lignes ou avec des identifiants de service différents : les anciennes lignes absentes du nouvel objet ne sont jamais supprimées.",
+     "missing_evidence": [
+      "Une lecture de la base affectée comparant, pour une facture divergente, les service_id persistés aux service_id du dernier objet sauvegardé confirmerait la présence concrète de lignes orphelines.",
+      "L’historique des sauvegardes d’une facture affectée établirait qu’elle a été recalculée avec une ligne supprimée ou renommée."
+     ],
+     "verdict": "supported"
+    },
+    "contradictions": [],
+    "evidence": [
+     {
+      "observation": "Le total et les lignes sont stockés dans deux tables indépendantes, sans clé étrangère entre elles; leurs clés primaires sont respectivement (customer_id, day) et (customer_id, day, service_id).",
+      "reference": "invoice_store.py:6-20"
+     },
+     {
+      "observation": "La conversion refuse les types autres que Decimal et les montants comportant des fractions de centime, puis stocke exactement le nombre entier de centimes.",
+      "reference": "invoice_store.py:24-35"
+     },
+     {
+      "observation": "La connexion utilise le chemin reçu, active les clés étrangères et initialise le schéma avec CREATE TABLE IF NOT EXISTS; aucune remise à zéro n’a lieu à la reconnexion.",
+      "reference": "invoice_store.py:38-42"
+     },
+     {
+      "observation": "Chaque sauvegarde ouvre une transaction immédiate, remplace l’en-tête, puis insère ou remplace les seules lignes fournies.",
+      "reference": "invoice_store.py:45-61"
+     },
+     {
+      "observation": "Aucune instruction ne supprime les lignes antérieures de la facture avant d’enregistrer le nouvel ensemble.",
+      "reference": "invoice_store.py:45-61"
+     },
+     {
+      "observation": "save_all sauvegarde chaque facture séparément; il n’existe pas de transaction globale couvrant tout le lot.",
+      "reference": "invoice_store.py:64-67"
+     }
+    ],
+    "facts": [
+     "Les valeurs monétaires persistées sont des centimes entiers.",
+     "Une facture est persistée atomiquement avec les lignes présentes dans l’objet fourni.",
+     "La fonction connect ne contient aucune logique de lecture métier des factures.",
+     "Le module ne vérifie jamais que total_cents est égal à SUM(amount_cents)."
+    ],
+    "findings": [
+     {
+      "finding": "Une nouvelle version d’une facture ne remplace pas son ensemble de lignes au sens relationnel; elle effectue seulement des upserts ligne par ligne.",
+      "impact": "Les lignes absentes de la nouvelle version restent persistées et peuvent produire exactement une divergence entre le total remplacé et la somme des lignes stockées.",
+      "references": [
+       "invoice_store.py:49-61"
+      ]
+     },
+     {
+      "finding": "La représentation en base ne génère pas d’arrondi supplémentaire.",
+      "impact": "L’écart n’est pas créé par une conversion Decimal-vers-centimes dans cette couche.",
+      "references": [
+       "invoice_store.py:24-35",
+       "invoice_store.py:52",
+       "invoice_store.py:60"
+      ]
+     },
+     {
+      "finding": "La transaction protège une exécution de save_invoice, mais ne garantit pas l’égalité arithmétique entre l’en-tête et toutes les lignes déjà présentes.",
+      "impact": "L’atomicité ne corrige pas les lignes obsolètes issues d’une sauvegarde antérieure.",
+      "references": [
+       "invoice_store.py:47-61"
+      ]
+     }
+    ],
+    "historical_reasons": [],
+    "hypotheses": [
+     {
+      "hypothesis": "Une ligne retirée ou renommée lors du recalcul reste en base et ajoute quelques centimes à la somme relue.",
+      "references": [
+       "invoice_store.py:19",
+       "invoice_store.py:49-61"
+      ],
+      "status": "supported by implementation mechanism"
+     },
+     {
+      "hypothesis": "La couche de persistance arrondit différemment le total et les lignes.",
+      "references": [
+       "invoice_store.py:24-35"
+      ],
+      "status": "refuted"
+     },
+     {
+      "hypothesis": "Une interruption normale laisse l’en-tête validé sans toutes ses nouvelles lignes.",
+      "references": [
+       "invoice_store.py:47-61"
+      ],
+      "status": "not supported by this module"
+     }
+    ],
+    "open_questions": [
+     {
+      "current_scope_exhausted": true,
+      "evidence_needed": [
+       "La requête SQL ou fonction qui relit les factures et leurs lignes",
+       "Un relevé d’une facture affectée montrant total_cents et les lignes persistées"
+      ],
+      "question": "Le code de lecture calcule-t-il l’affichage des lignes directement depuis invoice_lines sans filtrer une version ou vérifier leur somme contre total_cents ?",
+      "required_for_conclusion": false,
+      "target_concept": "Le flux de relecture et de reconstruction d’une facture depuis SQLite",
+      "why_current_axis_insufficient": "invoice_store.py ne définit aucune fonction de lecture; il établit le mécanisme de lignes résiduelles mais pas la manière exacte dont elles deviennent visibles."
+     }
+    ],
+    "plausible_reasons": [
+     "Réenregistrement d’une facture après suppression d’un service.",
+     "Changement de service_id entre deux calculs de la même facture.",
+     "Lecture externe additionnant toutes les lignes persistées, y compris une ligne résiduelle."
+    ],
+    "remaining_gap": "Le défaut causal dans la persistance est établi, mais aucune donnée de production ni aucun chemin de lecture n’est disponible dans le périmètre autorisé pour confirmer que les factures observées contiennent effectivement des lignes résiduelles.",
+    "ruled_out": [
+     {
+      "cause": "Arrondi ou perte de précision pendant l’écriture SQLite",
+      "reason": "Les montants doivent être des Decimal ayant exactement un nombre entier de centimes avant insertion.",
+      "references": [
+       "invoice_store.py:24-35"
+      ]
+     },
+     {
+      "cause": "Écriture non transactionnelle de l’en-tête et des lignes d’une facture",
+      "reason": "BEGIN IMMEDIATE et le gestionnaire de contexte couvrent les écritures de save_invoice.",
+      "references": [
+       "invoice_store.py:47-61"
+      ]
+     },
+     {
+      "cause": "Perte systématique des données lors d’un redémarrage",
+      "reason": "connect ouvre le chemin fourni et utilise CREATE TABLE IF NOT EXISTS, sans effacer les tables.",
+      "references": [
+       "invoice_store.py:38-42"
+      ]
+     }
+    ],
+    "unknowns": [
+     "Le chemin fourni à connect en production et la confirmation qu’il désigne le même fichier après redémarrage.",
+     "L’existence effective de lignes résiduelles dans les données concernées.",
+     "Le comportement du consommateur qui relit ou affiche les factures."
+    ]
+   },
+   "status": "completed"
+  }
+ },
+ "synthesis": {
+  "conclusion": "La cause mécanique principale est établie dans le calcul : chaque ligne est arrondie séparément au centime avec ROUND_HALF_EVEN, tandis que le total additionne les montants non arrondis puis applique ROUND_HALF_UP. La somme des lignes affichées peut donc différer de quelques centimes du total. Cela correspond exactement au symptôme décrit, mais aucune facture réelle n’est fournie pour prouver que ce mécanisme explique chaque occurrence observée. La persistance offre une seconde cause plausible : lors d’un recalcul, des lignes supprimées ou renommées peuvent rester en base. La concurrence entre workers et le client de taux ne présentent pas, dans les sources examinées, de mécanisme capable de produire directement cet écart.",
+  "established_facts": [
+   "Les montants exacts sont calculés en Decimal à partir de quantity, unit_price et discount (billing_rules.py:8-13).",
+   "Chaque ligne affichée est arrondie individuellement au centime avec ROUND_HALF_EVEN (billing_rules.py:16-18).",
+   "Le total est calculé à partir de la somme des montants exacts, avant arrondi, puis arrondi au centime avec ROUND_HALF_UP (billing_rules.py:32-35).",
+   "Le total n’est pas calculé comme la somme des lignes déjà arrondies (billing_rules.py:38-45).",
+   "SQLite reçoit uniquement des montants Decimal déjà arrêtés au centime et les convertit exactement en centimes entiers (invoice_store.py:24-35).",
+   "Une sauvegarde remplace l’en-tête et effectue des upserts sur les lignes présentes, sans supprimer les anciennes lignes absentes du nouvel objet (invoice_store.py:45-61).",
+   "Chaque tâche de facturation correspond à un client et son résultat reste associé explicitement à ce client (billing_worker.py:40-48).",
+   "Le collecteur protège atomiquement ses écritures et signale une double facturation au lieu de l’ignorer (billing_worker.py:18-24).",
+   "Le client de taux convertit les valeurs en Decimal et la fonction convert ne réalise aucun arrondi (rates_client.py:45-55)."
+  ],
+  "evidence": [
+   "billing_rules.py:16-18 — line_total quantifie séparément chaque montant avec ROUND_HALF_EVEN.",
+   "billing_rules.py:32-35 — invoice_total additionne les montants exacts, puis quantifie une seule fois avec ROUND_HALF_UP.",
+   "billing_rules.py:38-45 — build_invoice construit indépendamment les lignes arrondies et le total issu des prestations brutes.",
+   "README.md:15-21 — le symptôme déclaré est un écart faible, dans les deux sens, sans facture ni ligne manquante, ce qui est cohérent avec une différence d’ordre et de mode d’arrondi.",
+   "invoice_store.py:24-35 — la conversion en centimes refuse les fractions de centime et ne crée aucun nouvel arrondi.",
+   "invoice_store.py:49-61 — l’en-tête est remplacé, mais seules les lignes présentes sont insérées ou remplacées; aucun DELETE ne retire les lignes obsolètes.",
+   "billing_worker.py:40-51 — les calculs sont isolés par client et les résultats sont collectés séquentiellement avec leur customer_id.",
+   "rates_client.py:45-55 — les taux et conversions utilisent Decimal sans quantification.",
+   "Artifact 4ae64e27-55d1-44d6-96ce-0a23b64a1f00 — l’analyse de concurrence réfute une corruption du collecteur ou un mélange de factures.",
+   "Artifact 9d5d66b7-c315-4258-ba11-bf87ddf4c725 — l’analyse de l’API réfute l’arrondi ou l’usage direct de flottants binaires dans rates_client.",
+   "Artifact 469a9a70-ecf7-45c3-b201-50bcc51fcd6b — l’analyse de persistance établit le mécanisme permettant à des lignes résiduelles de survivre à un nouvel enregistrement."
+  ],
+  "hypotheses": [
+   "Hypothèse fortement soutenue : les factures comportant plusieurs montants avec des fractions de centime divergent parce que leurs lignes sont arrondies avant addition, alors que leur total est arrondi après addition; l’emploi supplémentaire de deux modes d’arrondi différents accentue certains cas.",
+   "Hypothèse plausible mais non confirmée sur les données observées : une facture recalculée après suppression ou renommage d’un service conserve une ancienne ligne en base, puis un lecteur externe additionne cette ligne résiduelle.",
+   "Hypothèse réfutée dans le périmètre examiné : l’ordre d’achèvement des workers mélange les clients ou altère silencieusement les montants.",
+   "Hypothèse réfutée dans le périmètre examiné : rates_client introduit lui-même un arrondi ou une erreur de flottant produisant la divergence."
+  ],
+  "plausible_reasons": [
+   "Différence entre somme des lignes arrondies et arrondi de la somme exacte.",
+   "Désaccord entre ROUND_HALF_EVEN pour les lignes et ROUND_HALF_UP pour le total.",
+   "Présence éventuelle d’une ligne résiduelle après réenregistrement d’une facture avec moins de services ou un service_id modifié."
+  ],
+  "proven_historical_reasons": [],
+  "unknowns": [
+   "Aucune extraction de la base concernée ne permet de comparer total_cents et SUM(amount_cents) facture par facture.",
+   "Les montants exacts avant arrondi des factures touchées ne sont pas fournis; l’attribution du symptôme réel au calcul, bien que fortement soutenue, n’est donc pas démontrée sur un cas de production.",
+   "L’existence effective de lignes résiduelles dans les factures concernées n’est pas vérifiée.",
+   "Le code de lecture ou d’impression des factures n’est pas présent.",
+   "Les objets de service sont seulement isolés par une copie superficielle de leur liste; leur éventuelle mutabilité partagée n’est pas établie.",
+   "Les valeurs et le contrat de précision réellement fournis par rates.internal ne sont pas disponibles.",
+   "Aucun historique Git, PR, ticket ou document de conception n’est disponible; la motivation historique ayant conduit aux deux stratégies d’arrondi ne peut pas être établie."
+  ]
+ }
+}

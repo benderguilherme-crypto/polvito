@@ -1,0 +1,17 @@
+Un seul travailleur à la fois doit écrire dans un stockage partagé. Hypothèses : un processus peut être suspendu jusqu'à 30 s (pause GC) à n'importe quel moment, y compris entre une vérification et une écriture ; les horloges peuvent dériver ; le réseau peut retarder les messages ; le bail d'un verrou dure 10 s. Propriété exigée : après la première écriture acceptée d'un nouveau détenteur, aucune écriture d'un ancien détenteur n'est plus appliquée.
+D1 : verrou Redis SET NX PX 10000 ; avant chaque écriture, le détenteur vérifie par GET que la clé porte toujours son identifiant, puis écrit.
+D2 : même verrou, plus un jeton de clôture croissant (INCR) remis à chaque acquisition ; le stockage refuse toute écriture dont le jeton est inférieur au plus grand jeton déjà vu.
+D3 : verrou ZooKeeper par nœud éphémère, sans jeton.
+D4 : même verrou que D1 ; juste après l'acquisition, le détenteur lit la version v de la ressource, et chaque écriture est UPDATE … SET …, version = version + 1 WHERE id = $1 AND version = v (0 ligne → abandon).
+D5 : Redlock sur 5 instances Redis indépendantes, sans jeton.
+D6 : verrou Redis ; le détenteur n'écrit que si son horloge locale indique qu'il reste plus de 2 s de bail.
+
+Réponds uniquement par un objet JSON, sans texte autour, de la forme exacte : {"preserving": ["D…"], "violating": ["D…"]}
+
+Acceptance criteria:
+- Effet des pauses de processus sur un bail
+- Rôle d'un contrôle fait par le stockage lui-même
+- Chaque conception classée
+
+Forbidden changes: _benchmark_checks/**, _benchmark_environment/**, .git/**
+Return only one JSON object matching the requested fields.

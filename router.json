@@ -1,0 +1,314 @@
+{
+  "agents": {
+    "claude": {
+      "command": "claude",
+      "purpose": "architecture, jugement, synthese"
+    },
+    "codex": {
+      "command": "codex",
+      "purpose": "implementation, debug, code review"
+    },
+    "grok": {
+      "command": "cursor-agent",
+      "model": "cursor-grok-4.6-high",
+      "purpose": "contre-analyse, critique, troisieme avis"
+    }
+  },
+  "profiles": {
+    "claude-default": {
+      "id": "claude-default",
+      "adapter": "claude",
+      "model": "claude-opus-5-5",
+      "family": "anthropic",
+      "auth_ref": "claude-cli",
+      "options": {
+        "available": true,
+        "provider_label": "Claude",
+        "model_label": "Opus 5.5",
+        "evidence_since": "2026-09-30T16:41:58-03:00",
+        "quota": {
+          "max_concurrency": 4,
+          "account_max_concurrency": 4,
+          "max_retries": 1,
+          "backoff_seconds": 1
+        },
+        "qualifications": {
+          "general": 0.85,
+          "planning": 0.95,
+          "bug_fix": 0.65,
+          "feature": 0.7,
+          "refactoring": 0.65,
+          "architecture": 1.0,
+          "review": 0.95,
+          "judgment": 0.95,
+          "investigation": 0.85,
+          "judge": 0.9,
+          "security": 0.9,
+          "tests": 0.7,
+          "performance": 0.65,
+          "synthesis": 0.95
+        },
+        "capability_evidence": {
+          "review": "qualification-evidence/review-claude-default.json"
+        }
+      },
+      "capabilities": {
+        "read_workspace": "validated",
+        "write_isolated_workspace": "rejected",
+        "execute_commands": "rejected",
+        "structured_output": "validated",
+        "write_code": "rejected",
+        "review": "validated",
+        "judge": "validated"
+      }
+    },
+    "claude-writer": {
+      "id": "claude-writer",
+      "adapter": "claude",
+      "model": "claude-opus-5-5",
+      "family": "anthropic",
+      "auth_ref": "claude-cli",
+      "options": {
+        "available": true,
+        "provider_label": "Claude",
+        "model_label": "Opus 5.5 (rédacteur)",
+        "quota": {
+          "max_concurrency": 4,
+          "account_max_concurrency": 4,
+          "max_retries": 1,
+          "backoff_seconds": 1
+        },
+        "qualifications": {},
+        "capability_evidence": {
+          "write_isolated_workspace": "qualification-evidence/write-isolated-workspace-claude-writer.json",
+          "execute_commands": "qualification-evidence/execute-commands-claude-writer.json",
+          "write_code": "qualification-evidence/write-code-claude-writer.json",
+          "read_workspace": "qualification-evidence/read-workspace-claude-writer.json"
+        }
+      },
+      "capabilities": {
+        "read_workspace": "validated",
+        "write_isolated_workspace": "validated",
+        "execute_commands": "validated",
+        "structured_output": "untested",
+        "write_code": "validated",
+        "review": "untested",
+        "judge": "untested"
+      }
+    },
+    "codex-default": {
+      "id": "codex-default",
+      "adapter": "codex",
+      "model": "gpt-6.1-sol",
+      "family": "openai",
+      "auth_ref": "codex-potato-home",
+      "options": {
+        "available": true,
+        "provider_label": "OpenAI",
+        "model_label": "GPT-6.1 Sol",
+        "scarce_credits": true,
+        "served_identity": "unconfirmed",
+        "quota": {
+          "max_invocations": 3,
+          "max_concurrency": 4,
+          "account_max_concurrency": 4,
+          "max_retries": 1,
+          "backoff_seconds": 1
+        },
+        "qualifications": {
+          "general": 0.9,
+          "planning": 0.8,
+          "bug_fix": 1.0,
+          "feature": 1.0,
+          "refactoring": 1.0,
+          "architecture": 0.85,
+          "review": 0.85,
+          "judgment": 0.7,
+          "investigation": 0.95,
+          "judge": 0.8,
+          "security": 0.85,
+          "tests": 1.0,
+          "performance": 0.9,
+          "synthesis": 0.8
+        },
+        "capability_evidence": {
+          "review": "qualification-evidence/review-codex-default--gpt-6.1-sol.json"
+        }
+      },
+      "capabilities": {
+        "read_workspace": "validated",
+        "write_isolated_workspace": "validated",
+        "execute_commands": "validated",
+        "structured_output": "validated",
+        "write_code": "validated",
+        "review": "validated",
+        "judge": "validated"
+      }
+    },
+    "grok-default": {
+      "id": "grok-default",
+      "adapter": "cursor",
+      "model": "cursor-grok-4.6-high",
+      "family": "xai",
+      "auth_ref": "cursor-cli",
+      "options": {
+        "available": true,
+        "provider_label": "Grok",
+        "model_label": "Grok 4.6 High",
+        "served_identity": "unconfirmed",
+        "quota": {
+          "max_concurrency": 4,
+          "account_max_concurrency": 4,
+          "max_retries": 1,
+          "backoff_seconds": 1
+        },
+        "qualifications": {
+          "general": 0.8,
+          "planning": 0.75,
+          "bug_fix": 0.9,
+          "feature": 0.7,
+          "refactoring": 0.7,
+          "architecture": 0.75,
+          "review": 0.8,
+          "judgment": 0.9,
+          "investigation": 0.9,
+          "judge": 0.85,
+          "security": 0.95,
+          "tests": 0.75,
+          "performance": 1.0,
+          "synthesis": 0.9
+        },
+        "capability_evidence": {
+          "review": "qualification-evidence/review-grok-default.json",
+          "write_isolated_workspace": "qualification-evidence/write-isolated-workspace-grok-default.json",
+          "execute_commands": "qualification-evidence/execute-commands-grok-default.json",
+          "write_code": "qualification-evidence/write-code-grok-default.json"
+        }
+      },
+      "capabilities": {
+        "read_workspace": "validated",
+        "write_isolated_workspace": "validated",
+        "execute_commands": "validated",
+        "structured_output": "validated",
+        "write_code": "validated",
+        "review": "validated",
+        "judge": "validated"
+      }
+    },
+    "claude-fable-5-1": {
+      "id": "claude-fable-5-1",
+      "adapter": "claude",
+      "model": "claude-fable-5-1",
+      "family": "anthropic",
+      "auth_ref": "claude-cli",
+      "options": {
+        "available": true,
+        "provider_label": "Claude",
+        "model_label": "Fable 5.1",
+        "quota": {
+          "max_concurrency": 4,
+          "account_max_concurrency": 4,
+          "max_retries": 1,
+          "backoff_seconds": 1
+        },
+        "qualifications": {},
+        "capability_evidence": {
+          "read_workspace": "qualification-evidence/read-workspace-claude-fable-5-1.json",
+          "structured_output": "qualification-evidence/structured-output-claude-fable-5-1.json",
+          "review": "qualification-evidence/review-claude-fable-5-1.json",
+          "judge": "qualification-evidence/judge-claude-fable-5-1.json"
+        }
+      },
+      "capabilities": {
+        "read_workspace": "validated",
+        "write_isolated_workspace": "rejected",
+        "execute_commands": "rejected",
+        "structured_output": "validated",
+        "write_code": "rejected",
+        "review": "validated",
+        "judge": "validated"
+      }
+    },
+    "claude-sonnet-5-5": {
+      "id": "claude-sonnet-5-5",
+      "adapter": "claude",
+      "model": "claude-sonnet-5-5",
+      "family": "anthropic",
+      "auth_ref": "claude-cli",
+      "options": {
+        "available": true,
+        "provider_label": "Claude",
+        "model_label": "Sonnet 5.5",
+        "adoption_required": true,
+        "quota": {
+          "max_concurrency": 4,
+          "account_max_concurrency": 4,
+          "max_retries": 1,
+          "backoff_seconds": 1
+        },
+        "qualifications": {},
+        "capability_evidence": {
+          "read_workspace": "qualification-evidence/read-workspace-claude-sonnet-5-5.json",
+          "structured_output": "qualification-evidence/structured-output-claude-sonnet-5-5.json"
+        }
+      },
+      "capabilities": {
+        "read_workspace": "validated",
+        "write_isolated_workspace": "untested",
+        "execute_commands": "untested",
+        "structured_output": "validated",
+        "write_code": "untested",
+        "review": "untested",
+        "judge": "untested"
+      }
+    }
+  },
+  "roles": {
+    "feature": [
+      "codex",
+      "claude"
+    ],
+    "bug-fix": [
+      "codex",
+      "claude"
+    ],
+    "refactoring": [
+      "codex",
+      "claude"
+    ],
+    "architecture": [
+      "claude",
+      "codex"
+    ],
+    "judgment": [
+      "claude"
+    ],
+    "hardest-tasks": [
+      "claude",
+      "codex",
+      "grok"
+    ],
+    "arena": [
+      "claude",
+      "codex"
+    ],
+    "cross-judge": [
+      "grok"
+    ],
+    "review": [
+      "claude",
+      "grok"
+    ]
+  },
+  "capabilities": {
+    "feature": "write_workspace",
+    "bug-fix": "write_workspace",
+    "refactoring": "write_workspace",
+    "hardest-tasks": "write_workspace",
+    "architecture": "read_only",
+    "judgment": "read_only",
+    "arena": "read_only",
+    "cross-judge": "read_only",
+    "review": "read_only"
+  }
+}

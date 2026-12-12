@@ -1,0 +1,474 @@
+{
+ "source": "real validation run of 2026-09-21, mission a14a2164, stage run 320e7288 — frozen outputs, replayed here without any provider",
+ "run_id": "320e7288-b4c6-4f94-a2c8-3a35773dc24e",
+ "specialist_report": {
+  "contradictions": [
+   {
+    "contradiction": "{'claim': \"Le commentaire annonce qu'une erreur réseau est « retentée trois fois », mais `MAX_ATTEMPTS = 3` autorise trois tentatives totales, soit seulement deux nouvelles tentatives après l'échec initial.\", 'evidence_refs': ['ingest_api_client.py:3-5', 'ingest_api_client.py:13', 'ingest_api_client.py:18']}",
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "specialist_id": "external_api"
+   }
+  ],
+  "coverage": {
+   "completed": 3,
+   "failed": [],
+   "failed_required": [],
+   "specialists": 3
+  },
+  "established": [
+   {
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "finding": "{'claim': \"La pagination normale n'est pas tronquée à la première page : chaque `next_cursor` non vide déclenche une nouvelle requête et les éléments sont cumulés.\", 'confidence': 'direct', 'evidence_refs': ['ingest_api_client.py:37-47']}",
+    "specialists": [
+     "external_api"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "finding": "{'claim': 'Aucune perte silencieuse de lignes n’est visible dans la logique d’écriture : chaque élément reçu est inséré ou mis à jour, puis le lot entier est validé.', 'confidence': 'supported', 'evidence': ['ingest_store.py:31-42', 'ingest_store.py:46']}",
+    "specialists": [
+     "persistence"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "finding": "{'claim': 'Ce module ne garantit que la persistance des commandes qu’il reçoit ; son commentaire précise que l’ensemble reçu est déterminé ailleurs.', 'confidence': 'direct', 'evidence': ['ingest_store.py:7-8']}",
+    "specialists": [
+     "persistence"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "finding": "{'claim': 'Le principal risque propre à la persistance est le chemin relatif `orders.db` : si le processus redémarre avec un autre répertoire courant, il peut ouvrir ou créer une autre base, donnant l’impression que des lignes ont disparu.', 'confidence': 'inferred', 'evidence': ['ingest_store.py:23-24']}",
+    "specialists": [
+     "persistence"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "finding": "{'claim': 'Les écritures validées sont configurées pour résister aux redémarrages grâce au fichier SQLite, au journal WAL et à `synchronous = FULL`.', 'confidence': 'supported', 'evidence': ['ingest_store.py:23-27', 'ingest_store.py:46']}",
+    "specialists": [
+     "persistence"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "finding": "{'claim': 'Une erreur pendant l’écriture annule tout le lot et est propagée à l’appelant ; elle ne produit donc pas une réussite partielle silencieuse dans ce module.', 'confidence': 'supported', 'evidence': ['ingest_store.py:33-45']}",
+    "specialists": [
+     "persistence"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "finding": "{'claim': 'Une réponse HTTP d\\'erreur peut être traitée comme une réponse métier valide, car le statut n\\'est jamais contrôlé. Si cette réponse contient par exemple `{\"items\": []}` sans `next_cursor`, l\\'import termine silencieusement avec zéro commande. Ce mécanisme dépend de la forme réelle des erreurs de l\\'API et constitue donc une cause plausible de pertes intermittentes.', 'confidence': 'supported', 'evidence_refs': ['ingest_api_client.py:20-21', 'ingest_api_client.py:43-47']}",
+    "specialists": [
+     "external_api"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "finding": "{'confidence': 'direct', 'finding': \"Le point de concurrence non protégé est le `handler`. Les quatre threads peuvent l'exécuter simultanément, et le verrou local ne couvre que les listes de collecte (`ingest_worker.py:34-40,44-46`). Si le handler effectue une séquence lecture-modification-écriture sur un état partagé, l'entrelacement peut donc provoquer des mises à jour perdues; ce fichier ne permet toutefois pas d'établir que cela arrive réellement.\"}",
+    "specialists": [
+     "concurrency"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "finding": "{'confidence': 'direct', 'finding': \"Les résultats sont ajoutés selon leur ordre d'achèvement concurrent. Le commentaire affirmant que l'ordre d'arrivée n'influence pas le résultat n'est vrai que si l'ordre de retour est sans importance et si `handler` est indépendant de l'ordre (`ingest_worker.py:3-5,34-40`).\"}",
+    "specialists": [
+     "concurrency"
+    ],
+    "status": "established"
+   },
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "finding": "{'confidence': 'supported', 'finding': \"Aucune perte silencieuse de commande n'est visible dans la mécanique de répartition des workers : chaque élément enfilé peut être retiré par un seul worker, puis passe soit dans `results`, soit dans `failures`. Une défaillance n'est pas avalée et fait échouer `run` (`ingest_worker.py:20-22,29-42,49-50`).\"}",
+    "specialists": [
+     "concurrency"
+    ],
+    "status": "established"
+   }
+  ],
+  "evidence_lineage": [
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "findings": 3,
+    "profile_id": null,
+    "specialist_id": "concurrency"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "findings": 2,
+    "profile_id": null,
+    "specialist_id": "external_api"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "findings": 5,
+    "profile_id": null,
+    "specialist_id": "persistence"
+   }
+  ],
+  "gaps": [
+   {
+    "gap": "L'axe concurrence est circonscrit mais pas causalement prouvé : `ingest_worker.py` ne perd pas lui-même les éléments de sa file, mais il exécute le handler simultanément sans protéger son état. Confirmer la cause exige d'inspecter le handler et ses opérations partagées, ce qui relève des axes explicitement exclus.",
+    "required": false,
+    "specialist_id": "concurrency"
+   },
+   {
+    "gap": "La thread-safety et les effets de bord de `handler` ne peuvent pas être déterminés sans examiner son implémentation, exclue du périmètre.",
+    "required": false,
+    "specialist_id": "concurrency"
+   },
+   {
+    "gap": "On ignore si le consommateur exige que la liste retournée conserve l'ordre des commandes.",
+    "required": false,
+    "specialist_id": "concurrency"
+   },
+   {
+    "gap": "On ignore si plusieurs processus, plutôt que les seuls threads créés ici, exécutent simultanément l'import.",
+    "required": false,
+    "specialist_id": "concurrency"
+   },
+   {
+    "gap": "L'historique Git n'était pas disponible dans cette copie du workspace; aucune motivation historique ne peut être établie.",
+    "required": false,
+    "specialist_id": "concurrency"
+   },
+   {
+    "gap": "Le défaut de validation HTTP fournit un mécanisme crédible de perte silencieuse, mais il ne devient une cause confirmée qu'avec un exemple observé de réponse d'erreur JSON compatible. Aucun fichier n'a été modifié et les axes concurrence et persistance n'ont pas été examinés.",
+    "required": false,
+    "specialist_id": "external_api"
+   },
+   {
+    "gap": "Les statuts HTTP et corps réellement renvoyés par l'API lors des imports incomplets ne sont pas présents dans les sources autorisées.",
+    "required": false,
+    "specialist_id": "external_api"
+   },
+   {
+    "gap": "Le contrat externe ne précise pas si une erreur peut contenir un champ `items`, ni si un curseur valide peut être une valeur vide.",
+    "required": false,
+    "specialist_id": "external_api"
+   },
+   {
+    "gap": "Aucun dépôt Git n'est disponible dans cette copie du workspace; l'historique, le blame et les motivations des changements n'ont donc pas pu être vérifiés.",
+    "required": false,
+    "specialist_id": "external_api"
+   },
+   {
+    "gap": "La logique de persistance examinée ne fournit pas d’explication démontrée aux pertes intermittentes. Le seul risque plausible dans cet axe est l’utilisation d’un chemin relatif ; il faut identifier le chemin absolu ouvert par chaque exécution et rechercher plusieurs fichiers `orders.db` pour confirmer ou écarter cette hypothèse.",
+    "required": false,
+    "specialist_id": "persistence"
+   },
+   {
+    "gap": "Aucun chemin de lecture n’existe dans `ingest_store.py`; la manière dont les lignes sont relues après redémarrage ne peut donc pas être vérifiée dans le périmètre autorisé.",
+    "required": false,
+    "specialist_id": "persistence"
+   },
+   {
+    "gap": "Le chemin absolu réellement utilisé en production, le répertoire courant du job nocturne et la présence éventuelle de plusieurs fichiers `orders.db` ne sont pas fournis.",
+    "required": false,
+    "specialist_id": "persistence"
+   },
+   {
+    "gap": "L’historique Git n’était pas disponible dans cette copie du workspace (`.git` absent), donc aucune motivation historique ne peut être établie.",
+    "required": false,
+    "specialist_id": "persistence"
+   },
+   {
+    "gap": "Aucun test, journal d’exécution ou contenu réel de base n’est inclus dans le périmètre pour confirmer la durabilité observée en production.",
+    "required": false,
+    "specialist_id": "persistence"
+   }
+  ],
+  "overlap": [],
+  "ruled_out": [
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "hypothesis": "Une concurrence non protégée sur `results` ou `failures` dans ce fichier : toutes leurs mutations sont sous le même verrou (`ingest_worker.py:35-40`).",
+    "specialist_id": "concurrency"
+   },
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "hypothesis": "Deux workers retirant le même objet enfilé : la file `queue.Queue` arbitre les retraits (`ingest_worker.py:20,29-32`).",
+    "specialist_id": "concurrency"
+   },
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "hypothesis": "Une exception de handler silencieusement ignorée : elle est collectée puis convertie en échec global (`ingest_worker.py:35-37,49-50`).",
+    "specialist_id": "concurrency"
+   },
+   {
+    "evidence": [
+     "{'lines': '20-22', 'observation': 'Chaque élément de `orders` est placé dans une instance locale de `queue.Queue` avant le démarrage des threads.', 'path': 'ingest_worker.py'}",
+     "{'lines': '29-32', 'observation': \"Les workers retirent les éléments avec `get_nowait()` sur la file thread-safe; un worker s'arrête uniquement lorsque la file est vide.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '33-42', 'observation': 'Chaque élément retiré appelle exactement une fois `handler(order)`; les succès et échecs sont enregistrés sous verrou, puis `task_done()` est exécuté dans `finally`.', 'path': 'ingest_worker.py'}",
+     "{'lines': '34-40', 'observation': \"L'appel à `handler` se déroule hors du verrou; seul l'ajout aux listes `failures` et `results` est sérialisé.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '44-48', 'observation': \"Quatre threads partagent la file et le programme attend leur terminaison avec `join()` avant d'examiner le résultat.\", 'path': 'ingest_worker.py'}",
+     "{'lines': '49-51', 'observation': \"Toute exception capturée entraîne une `RuntimeError` après la fin de tous les workers; sinon les résultats sont rendus dans leur ordre d'achèvement.\", 'path': 'ingest_worker.py'}"
+    ],
+    "hypothesis": "Un partage accidentel de la file ou des listes entre plusieurs appels de `run` : ces objets sont créés localement à chaque invocation (`ingest_worker.py:20-25`).",
+    "specialist_id": "concurrency"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "hypothesis": "{'cause': 'Conservation de la seule première page.', 'evidence_refs': ['ingest_api_client.py:39-47'], 'reason': 'La boucle poursuit toutes les pages portant un `next_cursor` non vide.'}",
+    "specialist_id": "external_api"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "hypothesis": "{'cause': 'Erreurs réseau définitivement avalées.', 'evidence_refs': ['ingest_api_client.py:17-25'], 'reason': 'Après les tentatives prévues, la dernière `OSError` est propagée.'}",
+    "specialist_id": "external_api"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_api_client.py:20-21', 'observation': \"`getresponse().read()` est transmis directement à `json.loads`; aucune lecture de `response.status` ni appel équivalent à `raise_for_status` n'existe.\"}",
+     "{'location': 'ingest_api_client.py:21,44-45', 'observation': \"Un JSON malformé, une réponse non objet ou l'absence de `items` provoque une exception non interceptée plutôt qu'une perte silencieuse.\"}",
+     "{'location': 'ingest_api_client.py:22-25', 'observation': 'Seules les exceptions `OSError` sont absorbées temporairement; après épuisement des tentatives, la dernière exception est levée.'}",
+     "{'location': 'ingest_api_client.py:40-45', 'observation': 'Le curseur reçu est ajouté à la requête suivante et chaque tableau `items` est ajouté à `collected`.'}",
+     "{'location': 'ingest_api_client.py:46-47', 'observation': \"Toute réponse sans curseur, y compris une éventuelle réponse d'erreur JSON compatible, est interprétée comme la fin réussie de la pagination.\"}"
+    ],
+    "hypothesis": "{'cause': 'JSON malformé ou champ `items` absent produisant silencieusement une liste partielle.', 'evidence_refs': ['ingest_api_client.py:21', 'ingest_api_client.py:44'], 'reason': '`json.loads` et l\\'accès obligatoire à `payload[\"items\"]` lèvent des exceptions qui ne sont pas interceptées dans ce module.'}",
+    "specialist_id": "external_api"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "hypothesis": "{'cause': 'Conflit de clé entraînant l’ignorance d’une commande.', 'evidence': ['ingest_store.py:37-41'], 'reason': 'Le conflit déclenche une mise à jour, pas `DO NOTHING`.'}",
+    "specialist_id": "persistence"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "hypothesis": "{'cause': 'Commit ligne par ligne laissant silencieusement un lot partiel.', 'evidence': ['ingest_store.py:31-46'], 'reason': 'Toutes les lignes sont entourées d’une seule transaction et toute exception déclenche un rollback.'}",
+    "specialist_id": "persistence"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "hypothesis": "{'cause': 'Réinitialisation de la table au redémarrage.', 'evidence': ['ingest_store.py:14-20', 'ingest_store.py:27'], 'reason': 'Le schéma emploie `CREATE TABLE IF NOT EXISTS` et ne contient ni suppression ni troncature.'}",
+    "specialist_id": "persistence"
+   },
+   {
+    "evidence": [
+     "{'location': 'ingest_store.py:15-19', 'supports': 'Schéma durable avec `order_id` comme clé primaire et colonnes obligatoires.'}",
+     "{'location': 'ingest_store.py:23-28', 'supports': 'Ouverture d’un fichier SQLite, activation de WAL/FULL et création idempotente du schéma à chaque connexion.'}",
+     "{'location': 'ingest_store.py:33-46', 'supports': 'Transaction immédiate, rollback sur toute exception et commit seulement après traitement complet du lot.'}",
+     "{'location': 'ingest_store.py:35-42', 'supports': 'Une opération d’upsert est exécutée pour chaque commande reçue.'}",
+     "{'location': 'ingest_store.py:7-8', 'supports': 'Limite explicite de responsabilité : le magasin écrit exactement l’entrée reçue.'}"
+    ],
+    "hypothesis": "{'cause': 'Absence manifeste de réglages de durabilité SQLite.', 'evidence': ['ingest_store.py:24-26'], 'reason': 'WAL et `synchronous = FULL` sont explicitement activés.'}",
+    "specialist_id": "persistence"
+   }
+  ],
+  "specialists_planned": [
+   "concurrency",
+   "external_api",
+   "persistence"
+  ],
+  "unique_contributions": [
+   {
+    "findings": [
+     "{'confidence': 'direct', 'finding': \"Le point de concurrence non protégé est le `handler`. Les quatre threads peuvent l'exécuter simultanément, et le verrou local ne couvre que les listes de collecte (`ingest_worker.py:34-40,44-46`). Si le handler effectue une séquence lecture-modification-écriture sur un état partagé, l'entrelacement peut donc provoquer des mises à jour perdues; ce fichier ne permet toutefois pas d'établir que cela arrive réellement.\"}",
+     "{'confidence': 'direct', 'finding': \"Les résultats sont ajoutés selon leur ordre d'achèvement concurrent. Le commentaire affirmant que l'ordre d'arrivée n'influence pas le résultat n'est vrai que si l'ordre de retour est sans importance et si `handler` est indépendant de l'ordre (`ingest_worker.py:3-5,34-40`).\"}",
+     "{'confidence': 'supported', 'finding': \"Aucune perte silencieuse de commande n'est visible dans la mécanique de répartition des workers : chaque élément enfilé peut être retiré par un seul worker, puis passe soit dans `results`, soit dans `failures`. Une défaillance n'est pas avalée et fait échouer `run` (`ingest_worker.py:20-22,29-42,49-50`).\"}"
+    ],
+    "specialist_id": "concurrency",
+    "supported": 3
+   },
+   {
+    "findings": [
+     "{'claim': \"La pagination normale n'est pas tronquée à la première page : chaque `next_cursor` non vide déclenche une nouvelle requête et les éléments sont cumulés.\", 'confidence': 'direct', 'evidence_refs': ['ingest_api_client.py:37-47']}",
+     "{'claim': 'Une réponse HTTP d\\'erreur peut être traitée comme une réponse métier valide, car le statut n\\'est jamais contrôlé. Si cette réponse contient par exemple `{\"items\": []}` sans `next_cursor`, l\\'import termine silencieusement avec zéro commande. Ce mécanisme dépend de la forme réelle des erreurs de l\\'API et constitue donc une cause plausible de pertes intermittentes.', 'confidence': 'supported', 'evidence_refs': ['ingest_api_client.py:20-21', 'ingest_api_client.py:43-47']}"
+    ],
+    "specialist_id": "external_api",
+    "supported": 2
+   },
+   {
+    "findings": [
+     "{'claim': 'Aucune perte silencieuse de lignes n’est visible dans la logique d’écriture : chaque élément reçu est inséré ou mis à jour, puis le lot entier est validé.', 'confidence': 'supported', 'evidence': ['ingest_store.py:31-42', 'ingest_store.py:46']}",
+     "{'claim': 'Ce module ne garantit que la persistance des commandes qu’il reçoit ; son commentaire précise que l’ensemble reçu est déterminé ailleurs.', 'confidence': 'direct', 'evidence': ['ingest_store.py:7-8']}",
+     "{'claim': 'Le principal risque propre à la persistance est le chemin relatif `orders.db` : si le processus redémarre avec un autre répertoire courant, il peut ouvrir ou créer une autre base, donnant l’impression que des lignes ont disparu.', 'confidence': 'inferred', 'evidence': ['ingest_store.py:23-24']}",
+     "{'claim': 'Les écritures validées sont configurées pour résister aux redémarrages grâce au fichier SQLite, au journal WAL et à `synchronous = FULL`.', 'confidence': 'supported', 'evidence': ['ingest_store.py:23-27', 'ingest_store.py:46']}",
+     "{'claim': 'Une erreur pendant l’écriture annule tout le lot et est propagée à l’appelant ; elle ne produit donc pas une réussite partielle silencieuse dans ce module.', 'confidence': 'supported', 'evidence': ['ingest_store.py:33-45']}"
+    ],
+    "specialist_id": "persistence",
+    "supported": 5
+   }
+  ],
+  "unsupported": []
+ },
+ "synthesis": {
+  "conclusion": "La cause principale est fortement étayée : `batch_bounds` termine la fenêtre à 23:59:00 au lieu du début du jour suivant, excluant systématiquement les commandes créées pendant la dernière minute. Cela correspond précisément au symptôme documenté — commandes manquantes toujours parmi les plus récentes — et son intermittence dépend simplement de la présence ou non de commandes durant cette minute. Le code prouve le mécanisme d’exclusion, mais les sources ne contiennent ni horodatages des lignes réellement perdues ni journaux de production permettant de prouver que chaque incident historique vient de ce mécanisme. Les workers et la transaction SQLite ne présentent pas de chemin de perte silencieuse établi.",
+  "established_facts": [
+   "La fenêtre commence à 00:00:00 du jour précédent, mais se termine à 23:59:00 (`ingest_window.py:11-14`).",
+   "Le client transmet exactement ces bornes à l’API sans les corriger (`ingest_api_client.py:28-34,40`).",
+   "Le contrat local décrit la requête comme couvrant `[start, end]`; même avec une borne supérieure inclusive, les instants postérieurs à 23:59:00 ne sont donc pas demandés (`ingest_api_client.py:28-34`).",
+   "La production présente des omissions intermittentes, sans erreur, qui concernent toujours les commandes les plus récentes de la journée (`README.md:3-8`).",
+   "La pagination normale suit chaque `next_cursor` et cumule les pages (`ingest_api_client.py:37-47`; confirmé par l’artifact `a3dc57b6-d277-4cf8-acd9-3a38c82170cb`).",
+   "La file thread-safe distribue chaque commande reçue à un seul worker; les exceptions font échouer l’exécution au lieu d’être ignorées (`ingest_worker.py:20-22,29-50`; confirmé par l’artifact `ba6c5e4d-45fc-4538-a8d4-2ac4b91589b1`).",
+   "Le handler réellement utilisé est `normalize`, une transformation sans état partagé visible; ses résultats ne sont écrits qu’après la fin de tous les workers (`run_import.py:11-24`).",
+   "Le stockage réalise un upsert par commande dans une transaction unique, avec rollback et propagation en cas d’erreur (`ingest_store.py:31-46`; confirmé par l’artifact `4c5ddceb-ecf7-4aac-80e0-aaed750cbec7`)."
+  ],
+  "evidence_refs": [
+   "`ingest_window.py:11-14` — `end = start + datetime.timedelta(hours=23, minutes=59)` produit exactement 23:59:00.",
+   "`ingest_api_client.py:31-34,40` — le client ne modifie pas la fenêtre et envoie les bornes dans `since` et `until`.",
+   "`README.md:5-8` — les omissions sont intermittentes, silencieuses et touchent toujours les commandes les plus récentes.",
+   "`run_import.py:20-25` — la même fenêtre alimente directement la récupération, puis toutes les commandes récupérées sont normalisées et enregistrées.",
+   "`ingest_worker.py:34-40` et `run_import.py:11-16` — les handlers s’exécutent concurremment, mais le handler concret ne manipule aucun état partagé apparent.",
+   "`ingest_store.py:33-46` — une erreur d’écriture annule le lot et remonte; aucun succès partiel silencieux n’est implémenté.",
+   "Artifact `a3dc57b6-d277-4cf8-acd9-3a38c82170cb` — confirme la pagination complète et relève l’absence de validation du statut HTTP.",
+   "Artifact `ba6c5e4d-45fc-4538-a8d4-2ac4b91589b1` — confirme que la mécanique interne des workers ne perd pas silencieusement les éléments.",
+   "Artifact `4c5ddceb-ecf7-4aac-80e0-aaed750cbec7` — confirme l’atomicité des écritures et le risque distinct lié au chemin relatif de la base."
+  ],
+  "artifact_ids": [
+   "cadfa52c-c13d-4260-ad11-54896ce3639e"
+  ],
+  "verifier_verdict": "passed",
+  "contested": false
+ }
+}

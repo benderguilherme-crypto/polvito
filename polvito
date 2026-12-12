@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Polvito — commande utilisateur.
+
+Vérifie la version de Python, puis exécute exactement le même point d'entrée que
+la commande historique `potato` (potato.py), avec les mêmes arguments. Aucune
+donnée, mémoire ni configuration n'est déplacée.
+"""
+# Syntaxe volontairement simple : ce fichier doit pouvoir afficher son message
+# d'erreur même avec un Python trop ancien (macOS fournit Python 3.9).
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, ROOT)
+
+from branding import AUTHOR, PRODUCT_NAME, PYTHON_MINIMUM  # noqa: E402
+
+if sys.version_info[:2] < PYTHON_MINIMUM:
+    sys.stderr.write(
+        "%s nécessite Python %d.%d ou plus récent (version utilisée : %d.%d, %s).\n"
+        "Installez une version récente, par exemple : brew install python\n"
+        % (PRODUCT_NAME, PYTHON_MINIMUM[0], PYTHON_MINIMUM[1],
+           sys.version_info[0], sys.version_info[1], sys.executable))
+    sys.exit(1)
+
+if sys.argv[1:] == ["--version"]:
+    print("%s — auteur : %s" % (PRODUCT_NAME, AUTHOR))
+    sys.exit(0)
+
+import runpy  # noqa: E402
+
+ENTRY = os.path.join(ROOT, "potato.py")
+sys.argv[0] = ENTRY
+runpy.run_path(ENTRY, run_name="__main__")

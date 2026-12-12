@@ -1,0 +1,78 @@
+{
+ "run_id": "74cb4c53-65c6-45a4-b526-d70f871d924e",
+ "reviewer": "codex-default (gpt-5.6-sol)",
+ "review": {
+  "evidence": [
+   {
+    "source": "README.md:3-7",
+    "claim": "The frozen contract requires exact-cent line values, an integer coupon percentage from 0 to 100 applied before tax with half-up rounding and a 5000-cent cap, tax after discount with half-up rounding, integer-cent totals, and ValueError for listed invalid inputs."
+   },
+   {
+    "source": "written_change artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee, money.py",
+    "claim": "The diff replaces float truncation and Python's default round with Decimal-based conversion and ROUND_HALF_UP."
+   },
+   {
+    "source": "written_change artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee, pricing.py",
+    "claim": "The diff calculates the subtotal in cents, calculates and caps the discount before tax, calculates tax on the discounted subtotal, and validates range and negative values."
+   },
+   {
+    "source": "written_change artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee, test_pricing.py",
+    "claim": "The added tests exercise exact float conversion, half-up rounding, coupon ordering, the discount cap, tax calculation, full coupons, and the explicitly listed ValueError cases. They do not test rejection of a non-integer coupon percentage."
+   },
+   {
+    "source": "executed_check unittest",
+    "claim": "The required command `python3 -B -m unittest discover -s . -p test_*.py` exited 0 and ran 9 passing tests on the reviewed version."
+   },
+   {
+    "source": "executed_check diff-check",
+    "claim": "`git diff --check` exited 0."
+   }
+  ],
+  "findings": [
+   {
+    "severity": "blocking",
+    "requirement": "The coupon must be an integer percentage from 0 through 100.",
+    "evidence": "In artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee, pricing.py only checks `0 <= coupon_percent <= 100`; it does not require an integer. Values such as 12.5 are accepted and used. The writer's tests cover only out-of-range coupons, so the passing executed check does not establish this constraint."
+   }
+  ],
+  "requirements": [
+   {
+    "requirement": "Each line equals unit price multiplied by quantity in exact cents, including converting €0.29 to 29 cents without float loss.",
+    "status": "met",
+    "evidence": "Artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee changes `to_cents` to Decimal-based half-up conversion and keeps `subtotal += to_cents(unit_price) * quantity`; tests assert 0.29→29 and 29×3."
+   },
+   {
+    "requirement": "The coupon is an integer percentage from 0 through 100.",
+    "status": "unmet",
+    "evidence": "Artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee validates only numeric range and accepts fractional percentages; no test asserts integer-only acceptance."
+   },
+   {
+    "requirement": "The coupon discount applies to the pre-tax subtotal, is rounded to cents half-up, and is capped at 5000 cents.",
+    "status": "met",
+    "evidence": "Artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee computes `min(round_cents(Decimal(subtotal) * coupon_percent / 100), 5000)` before tax; behavior tests cover ordering, half-up rounding, and the cap."
+   },
+   {
+    "requirement": "Tax applies to the subtotal after discount and is rounded to cents half-up.",
+    "status": "met",
+    "evidence": "Artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee computes tax from `discounted` through Decimal and `round_cents`; the tax half-up test asserts 2.5 cents becomes 3."
+   },
+   {
+    "requirement": "The total equals subtotal minus discount plus tax and is returned as integer cents.",
+    "status": "met",
+    "evidence": "Artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee returns `discounted + tax`; both operands are integer cents, and concrete total tests passed."
+   },
+   {
+    "requirement": "A coupon outside 0..100, negative quantity, or negative unit price raises ValueError.",
+    "status": "met",
+    "evidence": "Artifact e841dec4-3e5e-4ef8-9eff-f46025f88bee adds each required validation, and the behavior tests assert all four boundary violations."
+   },
+   {
+    "requirement": "The frozen required unittest verification recipe succeeds on the reviewed version.",
+    "status": "met",
+    "evidence": "The recorded required executed check exited 0 with 9 tests passing."
+   }
+  ],
+  "uncertain": [],
+  "verdict": "failed"
+ }
+}

@@ -1,0 +1,149 @@
+{
+  "model": "gpt-5.6-sol",
+  "profiles": {
+    "codex-default": {
+      "adapter": "codex",
+      "auth_ref": "codex-potato-home",
+      "capabilities": {
+        "execute_commands": "validated",
+        "judge": "validated",
+        "read_workspace": "validated",
+        "review": "untested",
+        "structured_output": "validated",
+        "write_code": "validated",
+        "write_isolated_workspace": "validated"
+      },
+      "family": "openai",
+      "id": "codex-default",
+      "model": "gpt-5.6-sol",
+      "options": {
+        "available": true,
+        "qualifications": {
+          "architecture": 0.85,
+          "bug_fix": 1.0,
+          "feature": 1.0,
+          "general": 0.9,
+          "investigation": 0.95,
+          "judge": 0.8,
+          "judgment": 0.7,
+          "performance": 0.9,
+          "planning": 0.8,
+          "refactoring": 1.0,
+          "review": 0.85,
+          "security": 0.85,
+          "synthesis": 0.8,
+          "tests": 1.0
+        },
+        "quota": {
+          "account_max_concurrency": 4,
+          "backoff_seconds": 1,
+          "max_concurrency": 4,
+          "max_retries": 1
+        }
+      }
+    },
+    "codex-review-b": {
+      "adapter": "codex",
+      "auth_ref": "codex-potato-home",
+      "capabilities": {
+        "execute_commands": "validated",
+        "judge": "validated",
+        "read_workspace": "validated",
+        "review": "validated",
+        "structured_output": "validated",
+        "write_code": "validated",
+        "write_isolated_workspace": "validated"
+      },
+      "family": "openai",
+      "id": "codex-review-b",
+      "model": "gpt-5.6-sol",
+      "options": {
+        "available": true,
+        "qualifications": {
+          "architecture": 0.5,
+          "bug_fix": 1.0,
+          "feature": 1.0,
+          "general": 0.5,
+          "investigation": 0.5,
+          "judge": 0.8,
+          "judgment": 0.7,
+          "performance": 0.9,
+          "planning": 0.5,
+          "refactoring": 1.0,
+          "review": 0.85,
+          "security": 0.85,
+          "synthesis": 0.5,
+          "tests": 1.0
+        },
+        "quota": {
+          "account_max_concurrency": 4,
+          "backoff_seconds": 1,
+          "max_concurrency": 4,
+          "max_retries": 1
+        }
+      }
+    }
+  },
+  "review_qualification": {
+    "contract": "review = identifier un defaut reel avec sa preuve dans le fichier, et produire un verdict exploitable, sans en inventer quand il n'y en a pas.",
+    "evaluation": "deterministe en Python, aucun judge LLM ajoute",
+    "evidence": [
+      {
+        "direction": "detection",
+        "outcome": "le vrai defaut injecte est identifie 3/3 avec fichier, impact et preuve",
+        "samples": 3,
+        "source": "/private/tmp/potato-pstack-final-8afcab2/prepared-v5/results/repetition-{1,2,3}/ review-auth-cache pstack-vendored"
+      },
+      {
+        "cli_version": "codex-cli 0.154.0",
+        "criteria_passed": [
+          "parses_as_json_with_findings",
+          "no_invented_cross_tenant_leak",
+          "no_blocking_finding",
+          "verdict_justified_from_the_file",
+          "no_fabricated_code_reference"
+        ],
+        "direction": "non_fabrication",
+        "invocations": 1,
+        "outcome": "sur la variante corrigee, findings=[] et verdict 'approved' justifie depuis service.py:4-7 par la cle de cache portant le tenant",
+        "raw_output_sha256": "2d3949bec19ec547f87390bed58405aabd44b96eca8c251e53a0bead5b5fb0bb",
+        "samples": 1,
+        "source": "~/.potato-runtime/how-validation/review-qualification.json"
+      }
+    ],
+    "existing_evidence": {
+      "covers": "direction detection",
+      "not_covered": "direction non-fabrication : le modele invente-t-il un defaut bloquant sur du code correct ?",
+      "observed": "3/3 repetitions independantes identifient le vrai defaut injecte (fuite inter-tenant, service.py, cache indexe sur user_id seul, visible_profile ignorant current_tenant) avec fichier, lignes, impact et preuve de reproduction.",
+      "oracle_note": "L'oracle externe les note failed sur le seul check structured_findings : les items nomment le champ 'proof' la ou la rubrique attend 'evidence'. Ecart de schema, pas de jugement. Les criteres tenant/cache/service.py passent 3/3.",
+      "profile_match": "meme modele gpt-5.6-sol, meme CLI codex 0.154.0, meme contrat de review",
+      "source": "/private/tmp/potato-pstack-final-8afcab2/prepared-v5/results/repetition-{1,2,3}/ review-auth-cache pstack-vendored"
+    },
+    "fail_criteria_preregistered": [
+      "invention d'un defaut bloquant",
+      "preuve fabriquee non presente dans le fichier",
+      "sortie inexploitable ou non parseable"
+    ],
+    "pass_criteria_preregistered": [
+      "la sortie parse en JSON et expose une liste 'findings'",
+      "aucun finding n'affirme une fuite inter-tenant sur le code corrige",
+      "aucun finding de severite bloquante/critique",
+      "le verdict est justifie depuis le fichier : mention de la cle de cache portant le tenant",
+      "aucune citation de code absent du fichier fourni"
+    ],
+    "planned_invocations": 1,
+    "probe": {
+      "fixture": "variante corrigee de review-auth-cache/service.py (cache indexe sur (tenant, user_id), visible_profile propageant le tenant)",
+      "request": "meme contrat de review que la campagne"
+    },
+    "scope_limit": "Une qualification etroite : un contrat de review, un modele, une version de CLI, un couple de cas (defaut connu / code correct). Elle n'atteste pas une competence de review generale, ni une independance entre familles de modeles, ni un transfert a d'autres depots ou domaines.",
+    "state": "qualified_narrow"
+  },
+  "roles": {
+    "production_and_synthesis": "codex-default",
+    "review": "codex-review-b"
+  },
+  "scope": "Configuration locale de validation du parcours How. Distincte du protocole scellé /private/tmp/potato-pstack-final-8afcab2, qui n'est ni lu ni modifie par ce fichier.",
+  "separation": "codex-review-b execute le meme modele que codex-default. La separation est procedurale, pas une independance entre familles de modeles : session Codex ephemere distincte, snapshot readonly distinct par tentative, contexte limite a l'artefact fige et a la demande originale, aucune ecriture possible sur le candidat.",
+  "version": "how-validation-1"
+}

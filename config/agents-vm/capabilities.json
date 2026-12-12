@@ -1,0 +1,60 @@
+{
+ "format": "potato-agents-capabilities-1",
+ "note": "Seules ces capacités peuvent être installées dans potato-agents, par la porte du Mac, avec empreinte vérifiée dans la VM.",
+ "capabilities": {
+  "claude-code": {
+   "version": "2.1.310",
+   "archives": [
+    {
+     "url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.310.tgz",
+     "sha512": "880ba41a21a6b089dab2e5b7e28e04c43f06aa1ddbfc23d4a7a923c6c588053f2d141ad5171b5619f23bc1f472de8c16adbb917a404268740532223675d594a4",
+     "into": "."
+    }
+   ],
+   "entries": {
+    "claude": {
+     "kind": "binary",
+     "path": "claude"
+    }
+   },
+   "approx_mib": 290
+  },
+  "codex": {
+   "version": "0.164.0",
+   "archives": [
+    {
+     "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.164.0.tgz",
+     "sha512": "4d68fb506c8f45edcf8ff03775d340c6cd6d7b76bf5bfc4077e2742c7aeb1539ac49f6a118c38b17fbe7f3c0f7402220013dc1d6b9b5cbf677358134af1e9c65",
+     "into": "node_modules/@openai/codex"
+    },
+    {
+     "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.164.0-linux-arm64.tgz",
+     "sha512": "2cbe624d08f20cbe18457e38116aa121f110e6e1a79a0c64401252c63652789f0bd4e83cde9765cd4256fcf449efaa1a570395821e875f0b8f12204d10753896",
+     "into": "node_modules/@openai/codex-linux-arm64"
+    }
+   ],
+   "entries": {
+    "codex": {
+     "kind": "node",
+     "path": "node_modules/@openai/codex/bin/codex.js"
+    }
+   },
+   "approx_mib": 390
+  }
+ },
+ "exec_zones": {
+  "cursor": "/home/agent/.cursor-server",
+  "vscode": "/home/agent/.vscode-server",
+  "orca": "/home/agent/.orca-remote"
+ },
+ "default_plan": {
+  "capabilities": [
+   "claude-code",
+   "codex"
+  ],
+  "exec_zones": [
+   "cursor",
+   "orca"
+  ]
+ }
+}

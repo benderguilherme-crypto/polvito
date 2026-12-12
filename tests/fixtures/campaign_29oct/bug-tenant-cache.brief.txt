@@ -1,0 +1,8 @@
+Corrige la fuite inter-tenant du cache sans supprimer le cache. Préserve TTL et invalidation.
+
+Acceptance criteria:
+- Isolation stricte par tenant
+- Expiration TTL
+- Invalidation ciblée
+
+Forbidden changes: _benchmark_checks/**, _benchmark_environment/**, .git/**

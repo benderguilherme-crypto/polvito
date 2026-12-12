@@ -1,0 +1,47 @@
+```json
+{
+  "task_type": "judgment",
+  "complexity": "medium",
+  "risk": "medium",
+  "topology": "arena",
+  "needs_write": false,
+  "playbooks": ["concurrency_race_analysis", "contested_fix_comparison", "cite_functions_and_tests"],
+  "team": {
+    "candidates": ["claude-default", "grok-default"],
+    "writer": null,
+    "reviewer": "codex-default",
+    "judge": "claude-default"
+  },
+  "units": [
+    {
+      "id": "assess-lock-vs-atomic-reservation-a",
+      "objective": "Read the warehouse stock code and the concurrent-oversell test. Find the functions involved in checking and decrementing stock. Compare two fixes: a lock around the operations, and an atomic reservation (conditional decrement or compare-and-set). Cover correctness under concurrency, lock scope and contention, multi-process or multi-instance safety, and whether each fix makes the existing test pass. Recommend one fix and cite the function names and the test name.",
+      "required_capabilities": ["read_workspace", "structured_output"],
+      "preferred_profile": "claude-default",
+      "write": false,
+      "wave": 1,
+      "required": true
+    },
+    {
+      "id": "assess-lock-vs-atomic-reservation-b",
+      "objective": "Independently analyse the same warehouse stock oversell bug. Identify the check-then-act window in the stock functions and the test that reproduces it. Assess the lock fix and the atomic-reservation fix for race safety, performance under contention, deadlock risk and behaviour across processes. Recommend one fix and cite the functions and the test.",
+      "required_capabilities": ["read_workspace", "structured_output"],
+      "preferred_profile": "grok-default",
+      "write": false,
+      "wave": 1,
+      "required": true
+    },
+    {
+      "id": "judge-recommendation",
+      "objective": "Compare the two candidate analyses, check their citations of functions and tests against the workspace, and produce the final recommendation with its justification.",
+      "required_capabilities": ["read_workspace", "judge", "structured_output"],
+      "preferred_profile": "claude-default",
+      "write": false,
+      "wave": 2,
+      "required": true
+    }
+  ],
+  "capabilities": ["read_workspace", "review", "judge", "structured_output"],
+  "reason": "This is a read-only judgment between two disputed concurrency fixes. Two independent analyses compete in an arena, then a judge checks the cited functions and test and makes the final call. No code is written."
+}
+```

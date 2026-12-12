@@ -1,0 +1,32 @@
+{
+  "format": "potato-tool-actions-1",
+  "note": "Modes d'emploi d'outils locaux, livrés avec Potato (source de confiance). Une action lit un type de fichier et en produit un autre ; Potato enchaîne les actions par types. Aucune action n'utilise le réseau : chacune tourne confinée, sur une copie jetable du commit. Un outil découvert ailleurs n'a jamais d'action, donc n'est jamais exécuté.",
+  "languages": {"eng": ["anglais", "english"], "fra": ["francais", "french"],
+                "por": ["portugais", "portuguese", "portugues"], "spa": ["espagnol", "spanish"],
+                "deu": ["allemand", "german"], "ita": ["italien", "italian"]},
+  "actions": [
+    {"id": "tesseract.ocr", "tool": "tesseract", "capability": "ocr",
+     "consumes": "image", "produces": "text", "suffix": "-ocr",
+     "command": ["tesseract", "{input}", "{output_stem}", "-l", "{lang}"],
+     "output": "{output_stem}.txt", "probe": ["--version"],
+     "install": {"command": ["brew", "install", "tesseract"], "formula": "tesseract"},
+     "languages": {"probe": ["--list-langs"],
+                   "install": {"command": ["brew", "install", "tesseract-lang"], "formula": "tesseract-lang",
+                               "consequences": "télécharge et installe les données de langues de Tesseract depuis Homebrew (taille non vérifiée) ; modifie l'installation Homebrew de la machine"}}},
+    {"id": "pdftoppm.rasterize", "tool": "pdftoppm", "capability": "rasterization",
+     "consumes": "pdf", "produces": "image", "suffix": "-page",
+     "command": ["pdftoppm", "-png", "-r", "300", "-singlefile", "{input}", "{output_stem}"],
+     "output": "{output_stem}.png", "probe": ["-v"],
+     "install": {"command": ["brew", "install", "poppler"], "formula": "poppler"}},
+    {"id": "pdftotext.extract", "tool": "pdftotext", "capability": "document_parsing",
+     "consumes": "pdf", "produces": "text", "suffix": "-texte",
+     "command": ["pdftotext", "-layout", "{input}", "{output}"],
+     "output": "{output_stem}.txt", "probe": ["-v"],
+     "install": {"command": ["brew", "install", "poppler"], "formula": "poppler"}},
+    {"id": "sqlite3.store", "tool": "sqlite3", "capability": "database",
+     "consumes": "text", "produces": "sqlite", "suffix": "",
+     "command": ["sqlite3", "{output}", "CREATE TABLE IF NOT EXISTS documents(source TEXT, texte TEXT); INSERT INTO documents VALUES ('{input}', readfile('{input}'));"],
+     "output": "{target}", "probe": ["--version"],
+     "install": {"command": ["brew", "install", "sqlite"], "formula": "sqlite"}}
+  ]
+}

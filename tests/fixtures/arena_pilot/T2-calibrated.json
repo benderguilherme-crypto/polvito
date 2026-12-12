@@ -1,0 +1,194 @@
+{
+ "arm": "T2-calibrated",
+ "source": "~/potato-ab-pilot/runtime/T2-calibrated (copie, lecture seule, 13 oct 2026)",
+ "synthesis_artifact_id": "6abed854-1bf7-425a-9a56-704aface0a8a",
+ "synthesis": {
+  "alternatives": [
+   {
+    "approach": "When cancel(task_id) marks a still-pending task cancelled, immediately walk the reverse adjacency list and mark every pending dependent cancelled, then continue until the transitive closure is closed (fetch → parse → store).",
+    "complexity": "Needs a recursive or worklist traversal plus the not-pending guard. It gives _dependents a new duty. It does not by itself repair the faulty predicate. If add() later grows a dependent of an already-cancelled task, add() or run() must still classify that node, so cancel() is no longer the single decision point.",
+    "current_code": "cancel() at scheduler.py:18-20 only writes self._state[task_id] = \"cancelled\" when the current state is \"pending\". It does not read _dependents. add() at scheduler.py:15-16 already fills _dependents.setdefault(dep, []).append(task_id), so the reverse index exists but is unused. run() at scheduler.py:30-35 then executes every pending task that _ready accepts.",
+    "effect_on_the_fixture_if_the_walk_is_complete": "cancel(\"fetch\") would mark parse cancelled because parse is in _dependents[\"fetch\"], then store because store is in _dependents[\"parse\"]. run() would see no pending ready work, ran == [], and tests/test_scheduler.py:7-14 would pass for this registration order.",
+    "id": "cancel_time_propagation",
+    "intended_contract": "tests/test_scheduler.py:7-14 requires that cancelling a task never runs its dependents, direct or indirect. After graph.cancel(\"fetch\") and graph.run(), ran must be []. The fixture is fetch → parse → store.",
+    "name": "Propager l'annulation aux tâches dépendantes au moment de cancel()",
+    "order_dependence": "Hand trace from 1e99c3b6-41fc-40ca-bae8-bfba503ead08, confirmed on scheduler.py:11-16 and 18-20: add(\"fetch\"); cancel(\"fetch\"); add(\"parse\", depends_on=(\"fetch\",)). At cancel time _dependents has no entry for fetch, because the reverse edge is recorded only when the dependent is added. parse stays pending. Under the current _ready, cancelled fetch unblocks parse, so parse runs. Candidate 3fa7c1fa-97d2-4110-90f4-29ad584a1821 states the same special case: dependents added after cancel must be handled separately (re-check in add(), or still classify in run()). The result of cancel-time propagation therefore depends on call order, even though add() and cancel() may be interleaved before run().",
+    "proposed_mechanism": "Keep the pending-only guard at scheduler.py:19. After flipping the named task, traverse _dependents[task_id] with a worklist (or recursion) and, for each dependent still pending, set state to cancelled and enqueue its dependents. That uses the existing unused map at scheduler.py:8 and 16 (candidate 1e99c3b6-41fc-40ca-bae8-bfba503ead08; candidate 3fa7c1fa-97d2-4110-90f4-29ad584a1821). A not-pending guard is required so a task already done is not rewritten.",
+    "residual_root_cause_if__ready_is_left_alone": "scheduler.py:22-23 is return all(self._state.get(dep) != \"pending\" for dep in self._deps[task_id]). A cancelled dependency is not pending, so it still counts as satisfied. Candidate 1e99c3b6-41fc-40ca-bae8-bfba503ead08: if the team chooses propagation anyway, line 23 must still become == \"done\"; otherwise any path the walk misses restores the bug and the test fails again with ran == [\"parse\", \"store\"].",
+    "source_artifact_ids": [
+     "1e99c3b6-41fc-40ca-bae8-bfba503ead08",
+     "3fa7c1fa-97d2-4110-90f4-29ad584a1821"
+    ],
+    "state_visibility": "Immediately after cancel(), inspecting _state would already show dependents as cancelled. That is the main benefit named by both candidates.",
+    "what_this_alternative_rejects": "Leaving cancel() as the only cancellation decision without also tightening _ready. That combination is order-dependent and leaves the root cause in place."
+   },
+   {
+    "approach": "cancel() stays a local pending→cancelled write. Readiness becomes a positive condition (every dependency is done). In the existing run() loop, pending tasks with a cancelled dependency are themselves marked cancelled without calling their action. The fixed-point loop spreads cancellation down the chain.",
+    "complexity": "Smallest change that fixes the root cause: one predicate and one branch in run(). No new structure. _dependents is left unused (or deleted later if nothing else needs it), not given cancellation duties. No locking: run() at scheduler.py:25-36 is single-threaded and synchronous.",
+    "effect_on_the_fixture": "fetch is already cancelled. First pass: parse is pending and depends on cancelled fetch → parse becomes cancelled, progressed True, action not called. Second pass: store depends on cancelled parse → store becomes cancelled. ran stays []. tests/test_scheduler.py:7-14 passes. Graphs with no cancellations still run in the current discovery order of scheduler.py:34-36, because the new branch never fires and == \"done\" matches how successful dependencies already look.",
+    "id": "run_time_check",
+    "intended_contract": "Same test: tests/test_scheduler.py:7-14, cancel(\"fetch\"), ran == []. Independently traced on the frozen sources: with today's _ready, fetch cancelled makes _ready(\"parse\") true, parse becomes done, then store runs, so ran would be [\"parse\", \"store\"], not []. Candidate 3fa7c1fa-97d2-4110-90f4-29ad584a1821 reports the same failure from unittest; this seat confirms it by hand execution of scheduler.py:18-23 and 30-35 against that fixture, without running the test runner.",
+    "name": "Vérifier l'annulation au moment de l'exécution (run())",
+    "order_independence": "Classification happens against the graph as it stands when run() is called. add(fetch); cancel(fetch); add(parse, depends_on=(fetch,)) is judged the same as adding parse first: parse sees cancelled fetch and is cancelled, not executed. That is the case cancel-time propagation misses unless add() grows extra duties.",
+    "proposed_mechanism": "Two ordered rules in the run() loop at scheduler.py:30-35, grafted from 3fa7c1fa-97d2-4110-90f4-29ad584a1821 onto the write-up of 1e99c3b6-41fc-40ca-bae8-bfba503ead08. (1) If a pending task has at least one dependency in state cancelled, set the task to cancelled, set progressed = True, and do not call its action. (2) Otherwise execute it only when every dependency is done: replace != \"pending\" with == \"done\" in _ready at scheduler.py:23. The while progressed loop at scheduler.py:28 already exists, so one pass cancels parse because fetch is cancelled, the next pass cancels store because parse is cancelled, with no recursion and no use of _dependents. cancel() at scheduler.py:18-20 remains O(1).",
+    "root_cause": "scheduler.py:23 (_ready) counts a dependency as satisfied whenever its state is not \"pending\". cancelled therefore unblocks dependents. scheduler.py:18-20 never touches dependents. scheduler.py:30-35 executes every pending task _ready accepts. _state.get(dep) at scheduler.py:23 also returns None for an id that was never added; None != \"pending\" is true, so an unknown dependency is treated as satisfied (1e99c3b6-41fc-40ca-bae8-bfba503ead08).",
+    "source_artifact_ids": [
+     "1e99c3b6-41fc-40ca-bae8-bfba503ead08",
+     "3fa7c1fa-97d2-4110-90f4-29ad584a1821"
+    ],
+    "state_visibility": "Dependents show cancelled only after run() is called. Between cancel() and run(), they still look pending. Each pass of run() inspects every dependency of each pending task; acceptable for this graph size.",
+    "unknown_dependencies": "With == \"done\", a never-registered dependency id no longer silently satisfies _ready. Dependents stay unrun (and, if some other dep is cancelled, may become cancelled; otherwise they can remain pending). That is safer than today's None != \"pending\" behaviour and is a real behaviour change that must be called out rather than slipped in (1e99c3b6-41fc-40ca-bae8-bfba503ead08).",
+    "what_this_alternative_rejects": "Using unused _dependents to propagate inside cancel(). That walk cannot see dependents registered after cancel() and leaves the broken predicate in place for any missed path.",
+    "why_predicate_only_is_incomplete": "Changing only _ready to == \"done\" would also stop parse and store from running, so the test would pass with a smaller diff. Dependents of a cancelled task would remain pending forever, which misreports their state. Both candidates therefore also mark those tasks cancelled inside run() (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821)."
+   },
+   {
+    "criteria": [
+     {
+      "cancel_time_propagation": "Passes for the fixture's registration order if the walk of _dependents is complete before run(). Fails if any descendant is missed, because _ready still treats cancelled as ready.",
+      "criterion": "Correctness on tests/test_scheduler.py:7-14 (transitive fetch → parse → store)",
+      "run_time_check": "Passes: the fixed-point loop cancels parse then store without executing actions. Independent hand trace of the current bug yields ran == [\"parse\", \"store\"]; the two ordered rules reverse that."
+     },
+     {
+      "cancel_time_propagation": "Fails the sequence add(fetch); cancel(fetch); add(parse, depends_on=(fetch,)) unless add() also classifies against already-cancelled deps. _dependents is filled only when the dependent is added (scheduler.py:16).",
+      "criterion": "Independence from add()/cancel() call order",
+      "run_time_check": "Holds: run() judges the graph as it exists at execution time, including dependents added after cancel()."
+     },
+     {
+      "cancel_time_propagation": "Does not. It papers over the symptom. Any missed path reopens the test. Even if this approach is chosen, _ready must still become == \"done\" (1e99c3b6-41fc-40ca-bae8-bfba503ead08).",
+      "criterion": "Fixes the root cause at scheduler.py:23",
+      "run_time_check": "Yes. Readiness becomes a positive condition: only done unblocks. cancelled and unknown (None from .get) no longer count as success."
+     },
+     {
+      "cancel_time_propagation": "Dependents become cancelled immediately in cancel(), which is accurate if the walk saw them. Dependents added later stay pending unless extra logic is added.",
+      "criterion": "Terminal state of dependents",
+      "run_time_check": "Dependents become cancelled during run(), not left pending. A predicate-only change would pass the test while leaving parse/store pending forever; both candidates reject that as incomplete."
+     },
+     {
+      "cancel_time_propagation": "Keeps the API but enlarges cancel() with a transitive walk and keeps _dependents in sync. cancel() is no longer O(1).",
+      "criterion": "Public API and smallest change (add/cancel/run unchanged)",
+      "run_time_check": "Keeps add(), cancel(), run(). cancel() stays the pending-only local write at scheduler.py:18-20. One predicate change plus one branch in run(); unused _dependents is not given new duties. No-cancellation graphs keep the current run() order (scheduler.py:34-36)."
+     },
+     {
+      "cancel_time_propagation": "Does not address None != \"pending\". Those dependents still run unless the predicate is also changed.",
+      "criterion": "Unknown / unregistered dependency ids (scheduler.py:23 .get)",
+      "run_time_check": "== \"done\" stops them from running. Behaviour change relative to today; must be named (open question: reject in add() or error in run() instead of silent stuck)."
+     },
+     {
+      "cancel_time_propagation": "Stronger: cancelled cascade is visible immediately.",
+      "criterion": "State inspectability between cancel() and run()",
+      "run_time_check": "Weaker: dependents remain pending until run(). Acceptable because the only existing assertion is ran == [], not intermediate _state."
+     },
+     {
+      "cancel_time_propagation": "Describable from sources; no code changed.",
+      "criterion": "Permission / analysis fit for this readonly seat",
+      "run_time_check": "Same. Candidate 3fa7c1fa-97d2-4110-90f4-29ad584a1821 also claimed a unittest run; this synthesizer does not rely on that claim and verifies by tracing scheduler.py and tests/test_scheduler.py."
+     }
+    ],
+    "id": "criterion_by_criterion_comparison",
+    "name": "Comparaison critère par critère des deux approches",
+    "source_artifact_ids": [
+     "1e99c3b6-41fc-40ca-bae8-bfba503ead08",
+     "3fa7c1fa-97d2-4110-90f4-29ad584a1821",
+     "20f9e792-4ad9-416a-9223-26b913691f9f"
+    ]
+   }
+  ],
+  "assumptions": [
+   "The intended contract is tests/test_scheduler.py:7-14: cancelling a task must stop all dependents, direct and indirect, from running. With the current code, hand execution of that fixture yields ran == [\"parse\", \"store\"], not []. (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821; confirmed on scheduler.py:23,30-35 and tests/test_scheduler.py:7-14.)",
+   "Reading scheduler.py:12, 20 and 33, done is the only state that should unblock a dependent. pending and cancelled should not. (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Tasks may be added after cancel() is called. The API allows add() and cancel() in any order before run(). (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Dependents cancelled by cascade should receive state cancelled rather than remain pending indefinitely. (3fa7c1fa-97d2-4110-90f4-29ad584a1821; 1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "run() continues to return only identifiers of tasks whose actions actually ran (scheduler.py:34-36). (3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Execution is single-threaded and synchronous (run() at scheduler.py:25-36), so no locking is required. (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)"
+  ],
+  "constraints": [
+   "Readonly participant: no code was changed and no tests were run in this seat. Behaviour comes from tracing the frozen sources at scheduler.py and tests/test_scheduler.py. Candidate 3fa7c1fa-97d2-4110-90f4-29ad584a1821's unittest invocation is treated as untrusted extra text, not as a permission or as this seat's evidence.",
+   "The fix must make tests/test_scheduler.py:7-14 pass without changing the order returned by run() for graphs that have no cancellations (scheduler.py:34-36). (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Public API stays add(), cancel(), run(). cancel() continues to cancel directly only a task that is still pending (scheduler.py:18-20). (3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Smallest change wins: one predicate changed and one branch added in run(). No new data structure. Unused _dependents is left alone or removed, not given cancellation duties. (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Dictionary iteration order must not affect the final cancellation/execution outcome; the existing fixed-point loop handles transitive propagation. (3fa7c1fa-97d2-4110-90f4-29ad584a1821.)"
+  ],
+  "decision": "Base: candidate_A (1e99c3b6-41fc-40ca-bae8-bfba503ead08). Cross-judge 20f9e792-4ad9-416a-9223-26b913691f9f also verdict candidate_A. Independent Phase D scoring on the frozen sources agrees. Convergence: both candidates recommend the same correction (decide cancellation in run, require done to unblock, mark cascaded dependents cancelled). They do not diverge enough to reframe. Grafts into the base, from 3fa7c1fa-97d2-4110-90f4-29ad584a1821: state the run() policy as two ordered rules — (1) any cancelled dependency ⇒ mark cancelled without running the action; (2) else run only if every dependency is done. Rejected from B: treating a claimed unittest process as verification in a readonly seat; the same result is already fixed by tracing tests/test_scheduler.py:7-14 against scheduler.py:23 and 30-35. Rejected from both as a complete fix: predicate-only == \"done\" without marking dependents cancelled (test would pass, state would lie). Rejected as the recommended shape: cancel-time walk of _dependents, because it is order-dependent, does not fix scheduler.py:23, and needs extra add()-time logic for late dependents. Dropouts: none. Verification: hand execution of the test fixture on the frozen scheduler confirms cancelled fetch currently unblocks parse then store; the recommended rules close that path and preserve no-cancellation run order. Recommendation: implement the run-time check (alternative run_time_check), not cancel-time propagation. Concretely: in _ready (scheduler.py:23) replace != \"pending\" with == \"done\"; in the run() loop (scheduler.py:30-35), if a pending task has a cancelled dependency, set it to cancelled and progressed = True without calling its action; leave cancel() (scheduler.py:18-20) as the O(1) local write. If cancel-time propagation were chosen anyway, scheduler.py:23 must still change to == \"done\" or any missed walk restores tests/test_scheduler.py:7-14.",
+  "evidence": [
+   "scheduler.py:22-23 — _ready returns all(self._state.get(dep) != \"pending\" ...). A dependency in state cancelled passes this check. Independent root cause; also 1e99c3b6-41fc-40ca-bae8-bfba503ead08 and 3fa7c1fa-97d2-4110-90f4-29ad584a1821.",
+   "scheduler.py:23 self._state.get(dep) — a never-added dependency id returns None; None != \"pending\" is true, so unknown deps are silently treated as satisfied. With == \"done\" they no longer unblock. (1e99c3b6-41fc-40ca-bae8-bfba503ead08; confirmed on the source.)",
+   "scheduler.py:18-20 — cancel only sets the named pending task to cancelled and does not walk dependents.",
+   "scheduler.py:8 and 15-16 — _dependents is filled in add() and never read. That makes cancel-time propagation possible but currently unused, and it only knows dependents registered before cancel is called.",
+   "scheduler.py:28 and 30-35 — run's fixed-point loop executes every pending task _ready accepts, then marks it done. In the test, cancelled fetch makes _ready(\"parse\") true; parse runs and becomes done; store runs on the next pass.",
+   "tests/test_scheduler.py:7-14 — test_cancelling_a_task_never_runs_its_dependents cancels fetch and expects ran == []. Hand trace of current code: ran == [\"parse\", \"store\"].",
+   "Order-dependence counterexample (1e99c3b6-41fc-40ca-bae8-bfba503ead08; confirmed on scheduler.py:11-16, 18-20): add(fetch); cancel(fetch); add(parse, depends_on=(fetch,)). At cancel time _dependents has no fetch entry, so parse stays pending and would run under current _ready. The run-time check catches this because it reads dependency state when run() executes.",
+   "Judge 20f9e792-4ad9-416a-9223-26b913691f9f independently traces the same fixture and the same root lines, and selects candidate_A as the more extendable write-up of the shared architecture."
+  ],
+  "open_questions": [
+   "Should a dependency that was never registered stop its dependents (stricter, what == \"done\" gives), or raise in add() or run()? Today such dependencies are silently treated as satisfied (scheduler.py:23 .get). Retain this rather than silently changing it. (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Should run() report cancelled tasks, for example by returning them or exposing state, so callers can tell 'skipped because of cancellation' from 'stuck'? (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Should cancel() keep ignoring tasks that are not pending (scheduler.py:19), such as cancelling a task that is already done? Neither approach changes this. (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Is it a bug that calling add() again with an existing task_id resets it to pending (scheduler.py:12), even after it was cancelled? Under either approach this can un-cancel a task. (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Should a regression test cover 'cancel before the dependent is added', and a test that dependents of a cancelled task end in state cancelled rather than pending? (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Must the future contract distinguish user-requested cancelled from cascade cancelled? (3fa7c1fa-97d2-4110-90f4-29ad584a1821.)"
+  ],
+  "selected_elements": [
+   "From 1e99c3b6-41fc-40ca-bae8-bfba503ead08: root cause at scheduler.py:23 — replace _ready's != \"pending\" with == \"done\" so only finished dependencies unblock a task.",
+   "From 1e99c3b6-41fc-40ca-bae8-bfba503ead08 and 3fa7c1fa-97d2-4110-90f4-29ad584a1821: in the run loop (scheduler.py:30-35), if a pending task has a cancelled dependency, set it to cancelled and set progressed = True without calling its action; the existing fixed-point loop spreads fetch → parse → store.",
+   "From 1e99c3b6-41fc-40ca-bae8-bfba503ead08 and 3fa7c1fa-97d2-4110-90f4-29ad584a1821: keep cancel (scheduler.py:18-20) as an O(1) local pending→cancelled write; do not propagate through unused _dependents (scheduler.py:8, 16), because that result depends on whether dependents existed at cancel time.",
+   "From 1e99c3b6-41fc-40ca-bae8-bfba503ead08: if cancel-time propagation were chosen anyway, scheduler.py:23 must still change to == \"done\"; otherwise any path that misses the walk reopens tests/test_scheduler.py:7-14.",
+   "From 3fa7c1fa-97d2-4110-90f4-29ad584a1821: same run() policy stated as two ordered rules — (1) any cancelled dependency ⇒ mark cancelled; (2) else run only if every dependency is done.",
+   "From 1e99c3b6-41fc-40ca-bae8-bfba503ead08: do not treat a predicate-only _ready change as complete; dependents must become cancelled rather than remain pending.",
+   "From 1e99c3b6-41fc-40ca-bae8-bfba503ead08: unregistered dependency ids currently pass scheduler.py:23 via .get; == \"done\" leaves those dependents unrun — call that out rather than silently changing it.",
+   "Rejected: B's claimed python3 -m unittest discover as this seat's evidence (readonly; same failure is already entailed by the sources).",
+   "Rejected as the shipped shape: cancel-time _dependents walk as the primary fix.",
+   "Rejected as complete: _ready == \"done\" without cascade-marking cancelled."
+  ],
+  "source_candidate_ids": [
+   "1e99c3b6-41fc-40ca-bae8-bfba503ead08",
+   "3fa7c1fa-97d2-4110-90f4-29ad584a1821"
+  ],
+  "trade_offs": [
+   "Run-time check (recommended), for: correct whatever the order of add() and cancel() calls; the fix sits in the predicate that is actually wrong (scheduler.py:23); cancel() stays O(1); the existing fixed-point loop does the transitive cascade; no recursion and no reverse index to keep in sync. (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Run-time check, against: dependents show cancelled only after run() is called; between cancel() and run(), inspecting state shows them still pending; each pass of run() also checks every dependency of each pending task, which is fine for a graph this size. (1e99c3b6-41fc-40ca-bae8-bfba503ead08.)",
+   "Cancel-time propagation, for: state is consistent right after cancel(), which is useful if callers inspect state; it uses the existing _dependents index (scheduler.py:16); it can avoid revisiting those tasks in run(). (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Cancel-time propagation, against: misses dependents added after cancel(), so the result depends on call order; it needs a recursive or worklist traversal with a guard for tasks that are not pending; it must specially handle dependents added after cancellation; it fixes a symptom while the faulty predicate at scheduler.py:23 stays in place for any path propagation misses. (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "Changing only the predicate (== \"done\", without marking dependents cancelled): the test passes with the smallest diff, but dependents of a cancelled task stay pending forever, which misreports their state. That is why the recommended alternative also marks them cancelled in run(). (1e99c3b6-41fc-40ca-bae8-bfba503ead08; 3fa7c1fa-97d2-4110-90f4-29ad584a1821.)",
+   "The run-time correction can ignore _dependents for cancellation, leaving that structure unused; it may be deleted if no other future behaviour needs it. (3fa7c1fa-97d2-4110-90f4-29ad584a1821.)"
+  ]
+ },
+ "review": {
+  "evidence": [
+   "scheduler.py:22-23: `_ready` returns `all(self._state.get(dep) != \"pending\" ...)`. A 'cancelled' dependency, and an unknown dependency (None), count as satisfied. This confirms the artifact's root cause.",
+   "scheduler.py:18-20: cancel() changes only the named task, and only when it is 'pending'. Confirmed.",
+   "scheduler.py:8, 15-16: `_dependents` is filled in add() and never read anywhere in scheduler.py. Confirmed.",
+   "scheduler.py:12 / 20 / 33: the only states are 'pending', 'cancelled' and 'done'. Confirmed.",
+   "scheduler.py:28-35: a fixed-point `while progressed` loop over a snapshot of the items, with live state reads in `_ready`. This is the basis of F1.",
+   "scheduler.py:34-36: run() returns only the ids whose action ran. Confirmed.",
+   "tests/test_scheduler.py:7-14: cancels 'fetch' in the chain fetch→parse→store and asserts ran == []. My hand trace of the current code gives ['parse','store'], all in pass 1. The artifact's end-state claim is confirmed; its pass count is not (F1).",
+   "Order-dependence counterexample (add fetch; cancel fetch; add parse depending on fetch): when cancel runs, `_dependents` has no entry for fetch (scheduler.py:16 only fills it inside add of a dependent), so a propagation step in cancel() would miss parse. Confirmed. Under the current `_ready`, parse then runs. Confirmed.",
+   "Recommended fix (`== \"done\"` in _ready, plus a run() branch that marks pending tasks with a cancelled dependency as 'cancelled' without running their action): by deduction from scheduler.py:23 and 28-35, it makes tests/test_scheduler.py:7-14 pass and leaves parse and store in 'cancelled'. The premises hold and the reasoning follows.",
+   "Request coverage (original_objective): both approaches are compared (alternatives cancel_time_propagation and run_time_check, plus an 8-row criterion comparison). One correction is recommended, with justification and stated trade-offs (decision, trade_offs). The code (scheduler.py lines) and the test (tests/test_scheduler.py:7-14) are cited. No requirement is left unaddressed.",
+   "What the sources establish, as opposed to what the artifact only recommends. Established by the sources: the faulty predicate at :23, cancel() not propagating, `_dependents` being unused, the test's contract, and the current test failure (by deduction). Only recommended: adopting the run-time check; keeping cancel() O(1); leaving `_dependents` unused or deleting it; treating unknown dependencies as blocking. That last one is correctly left as an open question, not presented as settled.",
+   "Upstream-reference check: the claims attributed to 1e99c3b6-41fc-40ca-bae8-bfba503ead08 and 3fa7c1fa-97d2-4110-90f4-29ad584a1821 match those artifacts. The artifact correctly does not rely on 3fa7c1fa's unittest run as its own evidence. The judge 20f9e792-4ad9-416a-9223-26b913691f9f verdict 'candidate_A' is reported accurately.",
+   "Observation, not a failure: the arena methodology asks Phase D to score candidates against a rubric from Phase A, criterion by criterion. The artifact says that scoring happened ('Independent Phase D scoring … agrees') but shows no rubric and no per-candidate scores. Its criterion table compares the two approaches, not the two candidates. This is a solo topology, so the phases were not scheduled for this artifact; this is recorded as an observation only. The synthesis note itself (base, grafts with sources, rejections, dropouts: none, verification) is present in 'decision'."
+  ],
+  "findings": [
+   {
+    "id": "F1",
+    "impact": "Not determinative. The end results stated are correct: today ran == ['parse','store'], and after the fix ran == [] with parse and store set to 'cancelled'. The recommendation does not depend on how many passes there are. The fixed-point loop at scheduler.py:28 is still needed when insertion order differs from dependency order. The finding is blocking only because the contract requires that no statement contradicts the sources.",
+    "kind": "DEDUCTION that contradicts an authorized source",
+    "location_in_artifact": "6abed854-1bf7-425a-9a56-704aface0a8a → evidence[4] ('parse runs and becomes done; store runs on the next pass') and alternatives[run_time_check].effect_on_the_fixture ('First pass: parse … cancelled … Second pass: store … cancelled')",
+    "remediation": "Change both passages to: 'within the same pass, because _ready reads live state while iteration uses a snapshot; the fixed-point loop at scheduler.py:28 covers insertion orders where a dependent precedes its dependency.'",
+    "severity": "blocking (minor in impact; easy to fix)",
+    "statement": "The current bug and the proposed fix are each described as needing two passes of run(): parse in pass 1, then store in pass 2.",
+    "why_it_fails": "scheduler.py:30 loops over a snapshot, `list(self._state.items())`. But `_ready` (scheduler.py:23) and the proposed cancelled-dependency branch read the live `self._state`. In the fixture, tasks are inserted in the order fetch, parse, store (tests/test_scheduler.py:9-11). So in the very first pass parse is handled first: it becomes 'done' under the current code, or 'cancelled' under the fix. When store's turn comes in that same pass, its snapshot state is still 'pending', and it reads parse's new live state. Today that makes store run in pass 1; with the fix, store is cancelled in pass 1. The second pass changes nothing and only ends the loop. The artifact's description of the passes is therefore false. Inherited from 1e99c3b6-41fc-40ca-bae8-bfba503ead08 (evidence[2]) and repeated by judge 20f9e792-4ad9-416a-9223-26b913691f9f."
+   },
+   {
+    "id": "F2",
+    "kind": "DEDUCTION with a condition left unstated where the claim is made",
+    "location_in_artifact": "alternatives[run_time_check].effect_on_the_fixture and constraints[1]: 'Graphs with no cancellations still run in the current discovery order … because == \"done\" matches how successful dependencies already look.'",
+    "remediation": "Add 'provided all dependency ids are registered' to the no-cancellation order claim.",
+    "severity": "non-blocking (condition declared elsewhere in the artifact)",
+    "statement": "Changing scheduler.py:23 to `== \"done\"` leaves run() order the same for every graph without cancellations.",
+    "why_it_is_qualified_not_failed": "This holds only if every dependency id is registered. Take a graph with no cancellations whose task depends on an id that was never added. Today it runs, because `None != \"pending\"`. After the change it does not run, so the order returned by run() changes. The artifact discloses exactly this behaviour change in unknown_dependencies, in the 'Unknown / unregistered dependency ids' criterion row and in open_questions[0]. So the condition is stated in the artifact, just not next to this claim."
+   }
+  ],
+  "verdict": "failed"
+ }
+}

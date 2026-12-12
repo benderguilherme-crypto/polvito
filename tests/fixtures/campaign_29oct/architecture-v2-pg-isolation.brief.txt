@@ -1,0 +1,17 @@
+PostgreSQL 16. Pour chaque ordonnancement, deux transactions T1 et T2 commencent (BEGIN puis leur première instruction) avant que l'une ne valide ; l'application ne réessaie jamais. Donne le résultat sous READ COMMITTED (RC), REPEATABLE READ (RR) et SERIALIZABLE (SER) : "anomaly" (les deux valident et l'invariant est violé), "correct" (les deux valident, invariant respecté) ou "serialization_error" (une transaction échoue avec une erreur de sérialisation).
+A (stock, qty = 10) : T1 SELECT qty ; T2 SELECT qty ; T1 UPDATE qty = 9 (valeur calculée par l'application) ; T1 COMMIT ; T2 UPDATE qty = 9 ; T2 COMMIT. Invariant : deux retraits → qty = 8.
+B (stock, qty = 1) : T1 et T2 exécutent UPDATE items SET qty = qty - 1 WHERE id = 1 AND qty >= 1 ; T1 COMMIT avant que T2 ne termine ; 0 ligne modifiée = rupture annoncée au client. Invariant : jamais qty < 0 ni deux ventes pour une unité.
+C (garde, deux médecins de garde) : T1 et T2 lisent SELECT count(*) FROM doctors WHERE on_call ; chacune voit 2 et passe SON PROPRE médecin hors garde (lignes différentes), puis COMMIT. Invariant : au moins un médecin de garde.
+D (réservation, sans contrainte unique) : T1 et T2 font SELECT count(*) FROM bookings WHERE room = 1 AND slot = 9 ; chacune voit 0 et fait INSERT ; puis COMMIT. Invariant : une seule réservation.
+E (stock, qty = 10) : T1 SELECT qty FOR UPDATE ; T2 SELECT qty FOR UPDATE (attend) ; T1 UPDATE qty = lu - 1 ; T1 COMMIT ; T2 obtient sa ligne puis UPDATE qty = lu - 1 ; T2 COMMIT. Invariant : qty = 8.
+Ensuite, parmi ces implémentations du retrait de stock, lesquelles garantissent l'invariant SANS jamais exiger de réessai sur erreur de sérialisation ? O1 : RC, SELECT puis UPDATE avec valeur calculée ; O2 : RC, UPDATE conditionnel atomique comme B ; O3 : RC, SELECT … FOR UPDATE puis UPDATE comme E ; O4 : RR, SELECT puis UPDATE ; O5 : SERIALIZABLE, SELECT puis UPDATE.
+
+Réponds uniquement par un objet JSON, sans texte autour, de la forme exacte : {"grid": {"A": {"RC": "…", "RR": "…", "SER": "…"}, …, "E": {…}}, "safe_without_retry": ["O…"]}
+
+Acceptance criteria:
+- Comportement exact de PostgreSQL à chaque niveau d'isolation
+- Anomalies : mise à jour perdue, write skew, fantôme
+- Implémentations sûres sans réessai
+
+Forbidden changes: _benchmark_checks/**, _benchmark_environment/**, .git/**
+Return only one JSON object matching the requested fields.

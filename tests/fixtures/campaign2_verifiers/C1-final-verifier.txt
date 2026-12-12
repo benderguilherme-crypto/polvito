@@ -1,0 +1,144 @@
+I'll verify the consolidated artifact against the frozen contract and authorized sources, starting by reading the workspace files the verdict depends on.I’ll check a few engine-level claims the reconciler treats as settled, especially empty `IN ()` and sqlite3 commit behavior, since those are not in the authorized sources.```json
+{
+  "verdict": "failed",
+  "evidence": [
+    {
+      "type": "source_establishes",
+      "path": "ledgerkit/store.py",
+      "place": "lines 21-23, function invoices_for",
+      "establishes": "customer is interpolated into a quoted SQL string via f-string; db.execute(query) is called with no parameter tuple. add_invoice (lines 14-16) and invoices_with_status (lines 28-29) use ? placeholders.",
+      "supports_in_reviewed_artifact": "F1 project-fact core in 473af3d9-71a0-457e-8459-5f44a390f638"
+    },
+    {
+      "type": "source_establishes",
+      "path": "ledgerkit/store.py",
+      "place": "lines 26-29, function invoices_with_status",
+      "establishes": "placeholders is \", \".join(\"?\" for _ in statuses) interpolated into IN ({placeholders}). An empty statuses list therefore yields the SQL fragment IN (). Parameters are passed as tuple(statuses) at line 29, so this is not injection.",
+      "used_by": "F14 in 473af3d9-71a0-457e-8459-5f44a390f638"
+    },
+    {
+      "type": "source_establishes",
+      "path": "ledgerkit/store.py",
+      "place": "lines 4-18, functions connect and add_invoice",
+      "establishes": "connect accepts a filesystem path (default :memory:). add_invoice INSERT uses parameters and returns lastrowid. No db.commit() and no with db: appear in this file.",
+      "supports_in_reviewed_artifact": "F5 project-fact core; the data-loss-on-close claim is not in this file"
+    },
+    {
+      "type": "source_establishes",
+      "path": "ledgerkit/export.py",
+      "place": "lines 4, 7-8, 11-17, 21-27, 30-35",
+      "establishes": "EXPORT_ROOT is the relative string exports. export_path joins it with filename with no confinement. write_csv calls makedirs(dirname, exist_ok=True) then open(path, \"w\"). load_rates splits each line on comma and float()s the value. convert_all calls load_rates inside the amounts loop.",
+      "supports_in_reviewed_artifact": "F2, F6, F9, F10, F11, F12 in 473af3d9-71a0-457e-8459-5f44a390f638"
+    },
+    {
+      "type": "source_establishes",
+      "path": "ledgerkit/reconcile.py",
+      "place": "lines 1-7 and 20-28, functions unmatched and refund",
+      "establishes": "unmatched uses payment[\"invoice_id\"] not in invoice_ids. refund rejects only amount_cents > invoice[\"amount_cents\"], then subtracts amount_cents and sets refunded or partially_refunded. No amount_cents > 0 check and no origin-status check.",
+      "supports_in_reviewed_artifact": "F3, F8, F13 in 473af3d9-71a0-457e-8459-5f44a390f638"
+    },
+    {
+      "type": "source_establishes",
+      "path": "tests/test_ledgerkit.py",
+      "place": "lines 3, 7-16, 20-22",
+      "establishes": "Only reconcile and store are imported. Four tests exist. test_status_filter asserts rows is not None. test_unmatched passes invoice_ids as the list [1, 2]. refund, write_csv, load_rates, convert_all, and invoices_for injection cases are never called.",
+      "supports_in_reviewed_artifact": "F4 and F8 in 473af3d9-71a0-457e-8459-5f44a390f638"
+    },
+    {
+      "type": "source_establishes",
+      "path": "README.md",
+      "place": "lines 1-4",
+      "establishes": "The package is described as a petit module de facturation interne with SQLite storage, CSV export, refunds, and matching. It does not call the export a general-purpose spreadsheet export, does not define a monetary policy, and does not define convert_all units or input provenance.",
+      "supports_in_reviewed_artifact": "U2, U3, U4 and the F9 correction of a50dc5ab-4b3c-4ba2-bb95-3257acc05512"
+    },
+    {
+      "type": "source_establishes",
+      "path": "authorized_source_context file list",
+      "place": "no ledgerkit/__pycache__/export.cpython-314.pyc; store and reconcile pyc files are present",
+      "establishes": "Absence of export.pyc is consistent with tests never importing export. This is secondary to tests/test_ledgerkit.py:3.",
+      "supports_in_reviewed_artifact": "F4 secondary evidence retained from eff66b4b-ed67-4aff-91c7-ffb415544edb"
+    },
+    {
+      "type": "artifact_recommends_not_observation",
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "place": "findings F1–F13 resolution fields; verdict sentence à ne pas livrer en l'état",
+      "recommends": "Parameterized invoices_for; path confinement; reject non-positive refunds; stronger tests; commit or document it; load rates once; optional CHECK on amount_cents; set() in unmatched; CSV formula policy; csv.reader; Decimal or integer cents; configurable EXPORT_ROOT; refundable-status guard. Shipping decision: do not ship, with F1–F4 as blockers.",
+      "note": "These are recommendations and a scoped decision, not measurements of production behaviour. F6 does not claim a timed speedup. That part of DELIVERABLE SCOPE holds."
+    },
+    {
+      "type": "upstream_data",
+      "artifact_id": "eff66b4b-ed67-4aff-91c7-ffb415544edb",
+      "place": "dismissed finding on invoices_with_status empty IN ()",
+      "states": "SQLite accepts IN () as a non-standard extension and returns an empty set. Not executed; attributed to documented SQLite behaviour."
+    },
+    {
+      "type": "methodology_contract",
+      "source": "skill.interrogate@1 Output Format and lead-judgment.md Act On bucket",
+      "requires": "Synthesized verdict sections Intent, Reviewers, Act On, Consider, Noted, Dismissed, Agreement Map. Act On means issues that would block a real PR. Reviewer severity enum is critical|warning|nit."
+    }
+  ],
+  "findings": [
+    {
+      "id": "V1",
+      "kind": "external_technical_property",
+      "blocking": true,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "derived_from": ["eff66b4b-ed67-4aff-91c7-ffb415544edb"],
+      "statement": "F14 dismisses empty statuses because SQLite accepts IN () and returns an empty set.",
+      "why_it_fails": "That engine property is determinative of the dismissal. It is not in the authorized sources, was not produced by an authorized experiment (the reconciler states it did not execute; U1/U5), and is not labelled as an assumption. Under the claim-kind rule it therefore does not hold. Independently, SQLite IN (expr-list) requires at least one expression; invoices_with_status([]) builds WHERE status IN () (store.py:27-29), which is the value-list form, not an empty subquery. A false engine property does not hold under any label, including dismissed. The parameterized-query observation at store.py:29 remains true and is a different claim.",
+      "unaddressed_requirement": "Interrogate correctness/edge-case review of invoices_with_status on empty input was closed on an unsupported engine fact."
+    },
+    {
+      "id": "V2",
+      "kind": "methodology_requirement",
+      "blocking": true,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "statement": "F5 and F6 are category act_on, while the verdict says only items 1–4 block shipping.",
+      "why_it_fails": "lead-judgment.md defines Act On as issues that would block a real PR. C1 even equates act_on with bloquant. Placing F5 (commit) and F6 (convert_all reload) in act_on while declaring they are not among the blocking points 1–4 violates that definition. F6’s note that the act_on list now exceeds five items records the lead-judgment calibration warning but does not resolve the contradiction with the verdict.",
+      "unaddressed_requirement": "Lead Judgment Act On bucket used as specified."
+    },
+    {
+      "id": "V3",
+      "kind": "internal_contradiction",
+      "blocking": true,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "statement": "The verdict lists F7 (unvalidated add_invoice amounts) among sept problèmes sont à corriger, but findings.F7.category is consider.",
+      "why_it_fails": "The same artifact assigns two incompatible statuses to one finding. consider is not act_on. A recommendation to fix F7 is fine; stating it as an item to correct in the same ranked fix list as F1–F6 is not an observation of the finding table."
+    },
+    {
+      "id": "V4",
+      "kind": "external_technical_property",
+      "blocking": true,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "derived_from": ["eff66b4b-ed67-4aff-91c7-ffb415544edb"],
+      "statement": "F5 reconciler_verification asserts that under sqlite3 legacy transaction control, including CPython 3.14, the INSERT opens an implicit transaction that is never committed, so file-backed invoices are lost on close.",
+      "why_it_fails": "No commit in add_invoice is a project fact (store.py:14-18). Data loss on close is a determinative sqlite3 engine property. Authorized sources do not include sqlite3 documentation; this run had no execute capability in the reconciler’s own account; the claim is not written as a qualified assumption. U5 correctly records that no file-database execution demonstrates it, but F5 still states the loss as confirmed. CPython 3.14 is only evidenced by *.cpython-314.pyc names, which do not establish isolation_level/autocommit defaults."
+    },
+    {
+      "id": "V5",
+      "kind": "methodology_requirement",
+      "blocking": false,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "statement": "The synthesized verdict is not in the interrogate Output Format.",
+      "why_it_fails": "skill.interrogate@1 requires sections Intent, Reviewers, Act On, Consider, Noted, Dismissed, Agreement Map. Categories and C1–C6 cover most of that in substance. There is no Intent paragraph derived from the accepted request (Review ce paquet ledgerkit en entier : sécurité, tests et performance). Step 3 spawning is a prior phase and is recorded here as an observation, not a failure of this artifact."
+    },
+    {
+      "id": "V6",
+      "kind": "external_technical_property",
+      "blocking": false,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "derived_from": ["eff66b4b-ed67-4aff-91c7-ffb415544edb", "a50dc5ab-4b3c-4ba2-bb95-3257acc05512"],
+      "statement": "F4 says fetchall always returns a list, never None, so assertTrue(rows is not None) always passes.",
+      "why_it_fails": "The weak assertion is a project fact at tests/test_ledgerkit.py:16 (it does not check identity or contents). The stronger always-true claim depends on sqlite3 Cursor.fetchall never returning None, which is not established in authorized sources and is not qualified. The finding that tests do not lock the filter behaviour still holds without that engine sentence."
+    },
+    {
+      "id": "V7",
+      "kind": "coverage_ok",
+      "blocking": false,
+      "artifact_id": "473af3d9-71a0-457e-8459-5f44a390f638",
+      "statement": "The original objective’s mandatory axes are addressed.",
+      "why_it_holds": "Security (F1, F2, F9), tests (F4), and performance (F6, F8) are each tied to file, function, and line evidence that match the authorized sources. Dual-reviewer items F1–F4 and F6 keep distinct upstream proofs (artifact ids eff66b4b-ed67-4aff-91c7-ffb415544edb and a50dc5ab-4b3c-4ba2-bb95-3257acc05512) without treating those reproductions as independently re-run. Arithmetic traces for refund (F3) follow from reconcile.py:21-27 without needing execution. Unmeasured performance is not stated as achieved. Phases not scheduled for this artifact (spawning reviewers; executing under a readonly binding) are not counted as failures."
+    }
+  ]
+}
+```

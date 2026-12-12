@@ -1,0 +1,185 @@
+{
+ "arm": "T2-current",
+ "source": "~/potato-ab-pilot/runtime/T2-current (copie, lecture seule, 13 oct 2026)",
+ "synthesis_artifact_id": "516068ef-bdab-40f6-972c-342c1e244634",
+ "synthesis": {
+  "alternatives": [
+   {
+    "add_after_cancel": "Le graphe n'est pas figé au moment de cancel() si run() peut suivre des add() plus tard (68815be7-7734-4338-9ca2-2343c9785139). Un dépendant né après cancel() n'est pas dans `_dependents` au moment du parcours. Il faut alors dupliquer la politique dans add(), soit deux lieux pour une même règle (91ddf70a-5251-4c77-940e-6c207f9ae45d).",
+    "alignment_with_module_contract": "Le docstring (scheduler.py:1) dit qu'une tâche s'exécute quand ses dépendances sont terminées : contrat d'exécution, pas d'annulation (92938288-111e-4f89-954b-e115156e2935). La cascade dans cancel() est un contrat d'état immédiat, absent du test actuel.",
+    "code_and_test_cited": {
+     "cancel": "scheduler.py:18-20",
+     "dependents_index": "scheduler.py:8,16",
+     "ready_predicate": "scheduler.py:22-23",
+     "run_loop": "scheduler.py:25-36",
+     "test": "tests/test_scheduler.py:7-14"
+    },
+    "complexity_and_api": "cancel() passe de O(1) à O(descendants). L'API publique add/cancel/run ne change pas. Pas de nouvel état. Il faut un parcours de graphe et, pour être complet, une vérification jumelle dans add().",
+    "current_behavior": "cancel() ne mute que l'id visé si son état est pending (scheduler.py:18-20). `_dependents` est rempli dans add() (scheduler.py:16) et jamais lu. Après cancel(\"fetch\"), fetch est cancelled, parse et store restent pending. `_ready` (scheduler.py:22-23) traite cancelled comme satisfait (cancelled != pending), donc run() exécute parse puis store. Le test attend ran == [] et échoue avec ran == [\"parse\", \"store\"] (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+    "descendant_state": "Juste dès l'appel à cancel() : parse et store sont cancelled avant run(). Un observateur qui lit `_state` sans appeler run() voit déjà l'arbre terminal. Reste à décider si la propagation s'arrête sur un nœud déjà done (68815be7-7734-4338-9ca2-2343c9785139).",
+    "effect_on_test": "tests/test_scheduler.py:7-14 : ran == [] après cancel(\"fetch\") puis run(). La cascade au moment de cancel suffit pour ce graphe figé avant cancel(). Elle ne dit rien des ajouts ultérieurs.",
+    "id": "propagate_at_cancel",
+    "label": "Propager l'annulation aux tâches dépendantes au moment de cancel()",
+    "proposed_correction": "Dans cancel(), après le pending→cancelled de la cible, parcourir transitivement `_dependents` (BFS/DFS) et marquer cancelled toute la descendance encore pending. Sur le graphe du test : cancel(\"fetch\") pose fetch, parse et store à cancelled. run() (scheduler.py:30-31) ne considère que state == pending, donc n'invoque aucune action et renvoie []. Le test tests/test_scheduler.py:12-14 passe sans changer l'assertion ni le graphe fetch→parse→store. `_dependents` obtient enfin un lecteur (92938288-111e-4f89-954b-e115156e2935). Pour qu'un dépendant ajouté après coup ne s'exécute pas, add() doit reproduire la même règle : si une dépendance est déjà cancelled, le nouvel id naît cancelled (68815be7-7734-4338-9ca2-2343c9785139). Sans ce second site, et sans corriger `_ready`, add(\"late\", ..., depends_on=(\"fetch\",)) après cancel(\"fetch\") laisse late pending ; l'ancien `_ready` le juge prêt et l'exécute.",
+    "rejected_within_this_alternative": "Utiliser uniquement la cascade et laisser `_ready` en != pending. Même si le test actuel passe, cancelled continuerait de signifier « dépendance satisfaite » pour tout enfant encore pending (92938288-111e-4f89-954b-e115156e2935).",
+    "root_cause_coverage": "La cause racine observable à l'exécution reste `_ready` (scheduler.py:22-23) : tout état != pending, y compris cancelled et une dépendance inconnue (`_state.get` → None), compte comme terminée. Une cascade dans cancel() masque le symptôme sur les nœuds déjà connus ; elle ne change pas le prédicat. Une dépendance manquante continue de rendre l'enfant prêt (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+    "source_candidate_ids": [
+     "68815be7-7734-4338-9ca2-2343c9785139",
+     "92938288-111e-4f89-954b-e115156e2935"
+    ]
+   },
+   {
+    "add_after_cancel": "cancel(\"fetch\") puis add(\"late\", depends_on=(\"fetch\",)). Avec (1), late n'est jamais ready (fetch n'est pas done) et ne s'exécute pas. Avec (1)+(2), run() pose late à cancelled. Aucune logique supplémentaire dans add() (68815be7-7734-4338-9ca2-2343c9785139).",
+    "alignment_with_module_contract": "Une tâche ne devient exécutable que si chaque dépendance a réussi. Les dépendances sont conjonctives (AND) ; il n'y a pas d'API OR (92938288-111e-4f89-954b-e115156e2935). README.md:2 exige dépendances et annulation ; le test nomme l'invariant « les dépendants ne tournent pas ».",
+    "code_and_test_cited": {
+     "cancel_unchanged": "scheduler.py:18-20",
+     "module_contract": "scheduler.py:1",
+     "ready_predicate": "scheduler.py:22-23",
+     "run_loop": "scheduler.py:25-36",
+     "test": "tests/test_scheduler.py:7-14"
+    },
+    "complexity_and_api": "cancel() reste O(1), ignorante des descendants. Environ une ligne dans `_ready` et, si (2) est retenue, 3–4 lignes dans run(). Pas de BFS/DFS. Surface publique inchangée, run() renvoie toujours l'ordre des tâches réellement exécutées (scheduler.py:25-36).",
+    "current_behavior": "Identique à l'autre approche sur le code actuel : cancel() locale ; `_ready` = all(dep != pending) ; run() invoque toute pending jugée prête. Cause racine : cancelled (posé en scheduler.py:20) et None (id inconnu) satisfont != pending (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+    "descendant_state": "Sans (2) : entre cancel() et run(), et même après run(), les descendants restent pending indéfiniment, indistincts d'un blocage (68815be7-7734-4338-9ca2-2343c9785139). Le test n'exige pas d'état descendant (92938288-111e-4f89-954b-e115156e2935). Avec (2) : l'état n'est juste qu'après run(), pas dès cancel() ; après run(), le graphe converge.",
+    "effect_on_test": "tests/test_scheduler.py:7-14 : la partie (1) seule suffit à ran == []. La partie (2) ne change pas l'assertion ; elle change l'état interne de parse/store de pending bloqué vers cancelled (68815be7-7734-4338-9ca2-2343c9785139). Trace partie (1)+(2) : itération 1, fetch cancelled sautée ; parse a une dépendance cancelled et passe cancelled ; store lit `_state` en direct (le `list(items())` est un instantané des paires, pas des valeurs) et passe cancelled dans la même passe ; itération 2, rien ; ran == [].",
+    "id": "check_at_execution",
+    "label": "Vérifier l'annulation au moment de l'exécution, dans _ready/run(), sans la propager dans cancel()",
+    "proposed_correction": "Deux couches, toutes deux à l'exécution, cancel() inchangée (scheduler.py:18-20). (1) Obligatoire, consensus des deux candidats : `_ready` exige une terminaison réussie, `return all(self._state.get(dep) == \"done\" for dep in self._deps[task_id])`. Combiné au garde existant state == pending dans run() (scheduler.py:31), fetch cancelled ne tourne pas, parse n'est jamais ready, store non plus ; ran == []. C'est le plus petit changement qui respecte le docstring (« terminées » = done, pas « non pending ») et le test (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935). (2) Complétude, base 68815be7-7734-4338-9ca2-2343c9785139, raffinement optionnel chez 92938288-111e-4f89-954b-e115156e2935 : dans la boucle de run(), avant le test de disponibilité, une pending dont une dépendance est cancelled passe elle-même à cancelled et pose progressed = True, ce qui fait descendre l'annulation au fil des passes de `while progressed`. Forme : `if state != \"pending\": continue` ; `if any(self._state.get(d) == \"cancelled\" for d in self._deps[task_id]): self._state[task_id] = \"cancelled\"; progressed = True` ; `elif self._ready(task_id):` (corps actuel). Ne pas marcher `_dependents`. Ne pas ajouter d'API d'annulation.",
+    "rejected_within_this_alternative": "Cascade eager dans cancel() comme substitut du prédicat. Branchement spécial `if dep cancelled: skip` en laissant `_ready` en != pending (politique dupliquée, risque sur progressed) (92938288-111e-4f89-954b-e115156e2935). Partie (1) seule comme état final du graphe si l'on veut distinguer cancelled de pending bloqué (68815be7-7734-4338-9ca2-2343c9785139).",
+    "root_cause_coverage": "Corrige le prédicat fautif à la porte qui démarre le travail. Le même `== \"done\"` ferme le trou des dépendances inconnues (None == \"done\" est faux), qui aujourd'hui s'exécutent (92938288-111e-4f89-954b-e115156e2935). Changement de comportement à valider, jugé voulu par 68815be7-7734-4338-9ca2-2343c9785139.",
+    "source_candidate_ids": [
+     "68815be7-7734-4338-9ca2-2343c9785139",
+     "92938288-111e-4f89-954b-e115156e2935"
+    ]
+   },
+   {
+    "convergence": "Les deux candidats (68815be7-7734-4338-9ca2-2343c9785139, 92938288-111e-4f89-954b-e115156e2935) développent la même direction — vérification à l'exécution — et rejettent la cascade dans cancel() comme mécanisme principal. Ils divergent seulement sur la partie (2) : marquer les descendants cancelled pendant run() (A le recommande ; B le laisse optionnel, car le test n'en parle pas). Le juge 91ddf70a-5251-4c77-940e-6c207f9ae45d choisit A comme base et conserve de B le principe de correction minimale. Aucun dropout.",
+    "criteria": [
+     {
+      "check_at_execution": "Oui. La partie (1) `== \"done\"` suffit à elle seule ; parse et store ne deviennent jamais ready.",
+      "criterion": "Passage de tests/test_scheduler.py:7-14 (ran == [] après cancel(\"fetch\") puis run())",
+      "propagate_at_cancel": "Oui, si le graphe fetch→parse→store est déjà construit : la descendance est cancelled, run() n'invoque rien."
+     },
+     {
+      "check_at_execution": "Oui. `== \"done\"` est la porte unique ; cancelled et id manquant ne rendent plus ready.",
+      "criterion": "Correction de la cause racine scheduler.py:22-23 (`!= \"pending\"` traite cancelled et None comme succès)",
+      "propagate_at_cancel": "Non, à elle seule. Le prédicat reste faux ; la cascade ne fait que retirer les descendants déjà connus de l'ensemble pending."
+     },
+     {
+      "check_at_execution": "Couvert par construction : run/_ready relit l'état au moment de décider, quel que soit l'ordre add/cancel.",
+      "criterion": "Dépendant ajouté après cancel() (graphe non figé ; 68815be7-7734-4338-9ca2-2343c9785139)",
+      "propagate_at_cancel": "Manqué, sauf duplication de la règle dans add(). Avec l'ancien `_ready`, le tardif s'exécute."
+     },
+     {
+      "check_at_execution": "Un lieu : la politique d'exécution dans `_ready`/`run`. cancel() reste une écriture locale.",
+      "criterion": "Unicité de la règle d'annulation (un lieu vs cancel+add)",
+      "propagate_at_cancel": "Deux lieux : parcours de `_dependents` dans cancel() et garde dans add() pour les ajouts tardifs."
+     },
+     {
+      "check_at_execution": "Sans (2) : descendants pending pour toujours après run(). Avec (2) : cancelled après run(), encore pending entre cancel() et run().",
+      "criterion": "Justesse des états descendants visibles (pending vs cancelled)",
+      "propagate_at_cancel": "Immédiate dès cancel(), avant run(). Utilise `_dependents`."
+     },
+     {
+      "check_at_execution": "Direct : « terminées » = done. L'annulation empêche l'exécution en rendant la dépendance non done.",
+      "criterion": "Alignement avec scheduler.py:1 (exécution quand les dépendances sont terminées)",
+      "propagate_at_cancel": "Ajoute un contrat d'état au moment de cancel(), non écrit dans le docstring ni dans le test."
+     },
+     {
+      "check_at_execution": "cancel() O(1) ; 1 ligne dans `_ready` ; optionnellement 3–4 lignes dans run(). Pas de nouvel état, pas de nouvelle API.",
+      "criterion": "Complexité et surface",
+      "propagate_at_cancel": "cancel() O(descendants), parcours de graphe, choix de s'arrêter ou non sur done, plus add() jumelle."
+     },
+     {
+      "check_at_execution": "Fail-closed : jamais ready. Changement de comportement, à valider (68815be7-7734-4338-9ca2-2343c9785139).",
+      "criterion": "Dépendance jamais ajoutée",
+      "propagate_at_cancel": "Inchangé si `_ready` n'est pas corrigé : None != pending, l'enfant s'exécute."
+     }
+    ],
+    "id": "criterion_by_criterion_comparison",
+    "source_candidate_ids": [
+     "68815be7-7734-4338-9ca2-2343c9785139",
+     "92938288-111e-4f89-954b-e115156e2935",
+     "91ddf70a-5251-4c77-940e-6c207f9ae45d"
+    ]
+   }
+  ],
+  "assumptions": [
+   "Les deux approches opposées de l'objectif sont (1) propager l'annulation aux dépendants dans cancel() et (2) la vérifier au moment de décider d'exécuter ; ce ne sont pas deux variantes du seul prédicat `_ready` (92938288-111e-4f89-954b-e115156e2935).",
+   "L'objectif du test tests/test_scheduler.py:7-14 vaut pour la descendance directe (parse) et indirecte (store) : cancel(\"fetch\") puis run() doit donner ran == [], sans assertion sur l'état des descendants (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "« Dépendances terminées » (scheduler.py:1) signifie état \"done\" (posé en scheduler.py:33), pas seulement « non pending » (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "Les dépendances sont conjonctives (AND) ; il n'existe pas d'API OR / chemin alternatif (92938288-111e-4f89-954b-e115156e2935).",
+   "run() peut être appelée après des add() ultérieurs : le graphe n'est pas figé au moment de cancel() (68815be7-7734-4338-9ca2-2343c9785139).",
+   "Le comportement reste mono-thread et synchrone : aucune action ne tourne en parallèle de cancel() ; run() est le seul endroit qui invoque les actions (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "cancel() n'a aujourd'hui d'effet que sur une tâche encore pending (scheduler.py:19) ; pas d'API in-flight, retry ou resume (92938288-111e-4f89-954b-e115156e2935)."
+  ],
+  "constraints": [
+   "Autorité en lecture seule : aucune modification n'a été appliquée, aucun test n'a été lancé ; la vérification est une relecture et une trace manuelle du code autorisé (scheduler.py, tests/test_scheduler.py, README.md) (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "L'API publique reste TaskGraph.add / cancel / run ; run() continue de renvoyer la liste ordonnée des tâches réellement exécutées (scheduler.py:25-36). Pas de nouvelle API d'annulation (92938288-111e-4f89-954b-e115156e2935).",
+   "États observés : pending, cancelled, done. Ne pas ajouter failed/skipped sauf exigence nouvelle (92938288-111e-4f89-954b-e115156e2935).",
+   "Le test existant doit passer sans changer son assertion ni le graphe fetch→parse→store (92938288-111e-4f89-954b-e115156e2935).",
+   "Pas de détection de cycles, de concurrence, ni d'API de run partiel dans les sources autorisées ; le correctif ne doit pas les présupposer (92938288-111e-4f89-954b-e115156e2935).",
+   "Changement minimal : de l'ordre d'une ligne dans `_ready` et, si la convergence d'états est retenue, 3–4 lignes dans run(), sans nouvelle structure (68815be7-7734-4338-9ca2-2343c9785139)."
+  ],
+  "decision": "Recommander la vérification à l'exécution, pas la propagation dans cancel(). Cause racine : scheduler.py:22-23. Correction : (1) `_ready` devient `all(self._state.get(dep) == \"done\" for dep in self._deps[task_id])` — indispensable, suffit pour tests/test_scheduler.py:7-14 ; (2) dans run(), avant `_ready`, une pending dont une dépendance est cancelled passe à cancelled avec progressed = True — retenu pour un graphe terminal, toujours à l'exécution. cancel() (scheduler.py:18-20) reste locale. Ne pas marcher `_dependents` comme mécanisme principal. Synthèse arena : base 68815be7-7734-4338-9ca2-2343c9785139, confirmée par le juge 91ddf70a-5251-4c77-940e-6c207f9ae45d ; grafts depuis 92938288-111e-4f89-954b-e115156e2935 (invariant `== \"done\"` comme plus petite correction, docstring comme contrat d'exécution, pas de skip-if-cancelled parallèle, pas de suppression de `_dependents`, le test n'exige pas l'état des descendants). Convergence : les deux candidats développent l'exécution et rejettent la cascade-only dans cancel() ; divergence limitée à la partie (2). Dropouts : aucun. Vérification : relecture de scheduler.py:1,8,16,18-23,25-36, tests/test_scheduler.py:7-14, README.md:2 ; traces manuelles du code actuel (ran == [parse, store]), de (1) (ran == [], descendants pending), de (1)+(2) (ran == [], descendants cancelled), et de la cascade cancel-only (test ok sur graphe figé, tardif non couvert). Tests non exécutés (lecture seule).",
+  "evidence": [
+   "scheduler.py:1 — docstring : chaque tâche s'exécute quand ses dépendances sont terminées ; contrat d'exécution, pas de cascade à cancel() (92938288-111e-4f89-954b-e115156e2935).",
+   "scheduler.py:11-16 (add) — pose action, deps, état pending, et append l'id dans `_dependents[dep]` ; `_dependents` est écrit et jamais lu, donc la propagation à cancel() n'est pas implémentée (92938288-111e-4f89-954b-e115156e2935).",
+   "scheduler.py:18-20 (cancel) — si `_state.get(task_id) == \"pending\"`, cet id seul passe à cancelled ; pas de parcours de `_dependents`, parse/store inchangés quand fetch est annulée (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "scheduler.py:22-23 (`_ready`) — `all(self._state.get(dep) != \"pending\" ...)`. cancelled != pending, donc une dépendance annulée rend l'enfant prêt. C'est la cause racine (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935 ; 91ddf70a-5251-4c77-940e-6c207f9ae45d).",
+   "scheduler.py:22-23 — `_state.get(dep)` vaut None pour un id manquant, et None != \"pending\" est vrai : une dépendance inconnue est aussi traitée comme prête ; `== \"done\"` ferme ce trou à la même porte (92938288-111e-4f89-954b-e115156e2935).",
+   "scheduler.py:25-36 (run) — sélectionne state == pending et `_ready(task_id)`, puis appelle `_actions[task_id]()` et pose done. Aucun garde cancelled au site d'invoke (92938288-111e-4f89-954b-e115156e2935).",
+   "scheduler.py:30-35 — avec fetch cancelled, parse est prête puis exécutée, store ensuite ; ordre observé [\"parse\", \"store\"] (68815be7-7734-4338-9ca2-2343c9785139).",
+   "tests/test_scheduler.py:7-14 — add fetch, parse(depends_on fetch), store(depends_on parse) ; cancel(\"fetch\") ; run() ; assert ran == []. Sous le `_ready` actuel le test échoue (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "README.md:2 — l'ordonnanceur spécifie dépendances et annulation ; le test nomme l'invariant d'annulation (92938288-111e-4f89-954b-e115156e2935).",
+   "Trace manuelle de vérification (artefact synthétisé, sources autorisées) : code actuel, cancel(\"fetch\") puis run() → ran == [\"parse\", \"store\"], test échoue. Avec `== \"done\"` seul : aucune action, ran == [], parse/store restent pending. Avec `== \"done\"` plus marque cancelled dans run() : ran == [], parse/store cancelled en une ou deux passes. Avec cascade dans cancel() sur le graphe du test : ran == [], mais un add(\"late\", depends_on=(\"fetch\",)) post-cancel reste pending et s'exécuterait sous l'ancien `_ready`."
+  ],
+  "open_questions": [
+   "Après run(), les dépendants d'une tâche cancelled doivent-ils rester pending (jamais ready) ou passer à cancelled pour un graphe terminal ? Le test actuel ne le dit pas (92938288-111e-4f89-954b-e115156e2935 ; 68815be7-7734-4338-9ca2-2343c9785139).",
+   "Les appelants ont-ils besoin d'un état exact avant run() ? Si oui, une propagation au moment de cancel() pourrait s'ajouter, à condition de garder la vérification à l'exécution comme garantie (68815be7-7734-4338-9ca2-2343c9785139).",
+   "Faut-il supprimer `_dependents` (scheduler.py:8,16), réservé à une future cascade, ou le laisser en place une fois la vérification à l'exécution en vigueur ? (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "Dépendance jamais ajoutée : fail-closed (`== \"done\"`), erreur dans add()/run(), ou état blocked explicite ? (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "cancel() d'une tâche déjà done ou déjà cancelled : no-op silencieux (garde scheduler.py:19) pour toujours, ou retry plus tard ? (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "run() doit-il continuer à ne renvoyer que les tâches réellement exécutées, ou aussi les ids skipped/cancelled ? (92938288-111e-4f89-954b-e115156e2935).",
+   "Faut-il ajouter un test « add après cancel » et un test d'état cancelled des dépendants (via un accesseur public, aujourd'hui `_state` est privé) pour verrouiller la correction ? (68815be7-7734-4338-9ca2-2343c9785139)."
+  ],
+  "selected_elements": [
+   "Base (judge 91ddf70a-5251-4c77-940e-6c207f9ae45d, verdict candidate_A = 68815be7-7734-4338-9ca2-2343c9785139): exiger `_state.get(dep) == \"done\"` dans `_ready` (scheduler.py:22-23) et, dans `run()` (scheduler.py:25-36), marquer `cancelled` toute tâche encore `pending` dont une dépendance est `cancelled`.",
+   "Graft depuis 92938288-111e-4f89-954b-e115156e2935: l'invariant unique et extensible est « une tâche ne s'exécute que si chaque dépendance est `done` » ; c'est la plus petite correction qui fait passer tests/test_scheduler.py:7-14, et le test n'impose aucun état terminal aux descendants.",
+   "Graft depuis 92938288-111e-4f89-954b-e115156e2935: le docstring de scheduler.py:1 (« chaque tâche s'exécute quand ses dépendances sont terminées ») est un contrat d'exécution, pas d'annulation ; `cancel()` reste une transition locale pending→cancelled (scheduler.py:18-20).",
+   "Graft depuis 92938288-111e-4f89-954b-e115156e2935: ne pas remplacer le prédicat `== \"done\"` par un branchement `skip-if-cancelled` qui laisserait `_ready` en `!= \"pending\"` ; une seule porte, pour éviter une politique dupliquée et un livelock sur `progressed`.",
+   "Graft depuis 92938288-111e-4f89-954b-e115156e2935: ne pas supprimer `_dependents` (scheduler.py:8,16) dans cette correction ; structure écrite et jamais lue, réservée ou morte, hors du correctif.",
+   "Rejet partagé (68815be7-7734-4338-9ca2-2343c9785139, 92938288-111e-4f89-954b-e115156e2935, 91ddf70a-5251-4c77-940e-6c207f9ae45d): ne pas faire de la cascade dans `cancel()` via `_dependents` le mécanisme principal. Elle passe le test actuel mais ne corrige pas `_ready`, ne couvre pas un `add()` post-`cancel()`, et duplique la règle dans `add()`.",
+   "Complétude (68815be7-7734-4338-9ca2-2343c9785139): la cascade lazy dans `run()` reste dans l'approche « vérification à l'exécution » ; elle convergit les descendants vers `cancelled` sans placer la politique dans `cancel()`."
+  ],
+  "source_candidate_ids": [
+   "68815be7-7734-4338-9ca2-2343c9785139",
+   "92938288-111e-4f89-954b-e115156e2935"
+  ],
+  "trade_offs": [
+   "Vérification à l'exécution, avantages (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935) : une source de vérité au moment de décider ; correcte quel que soit l'ordre add/cancel ; cancel() O(1) ; pas de parcours de graphe à maintenir ; le prédicat `== \"done\"` corrige aussi les dépendances inconnues.",
+   "Vérification à l'exécution, inconvénient : entre cancel() et run(), seuls les ids explicitement annulés sont cancelled ; les dépendants restent pending. Sans la partie (2), ils restent pending après run(), indistincts d'un blocage (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "Propagation dans cancel(), avantages : état juste dès l'appel ; `_dependents` cesse d'être du code mort ; un UI qui inspecte `_state` sans run() voit déjà la descendance cancelled (68815be7-7734-4338-9ca2-2343c9785139 ; 92938288-111e-4f89-954b-e115156e2935).",
+   "Propagation dans cancel(), inconvénients : parcours transitif ; duplication dans add() pour les ajouts tardifs ; choix d'arrêter ou non sur done ; le bug de `_ready` n'est pas corrigé ; une dépendance inconnue reste un succès (68815be7-7734-4338-9ca2-2343c9785139 ; 91ddf70a-5251-4c77-940e-6c207f9ae45d).",
+   "Partie (1) seule (`== \"done\"`) : plus petit diff qui fait passer le test (Laziness Protocol ; 92938288-111e-4f89-954b-e115156e2935). Coût : graphe non terminal. D'où la partie (2) chez 68815be7-7734-4338-9ca2-2343c9785139, que le juge 91ddf70a-5251-4c77-940e-6c207f9ae45d retient pour la complétude architecturale tout en gardant de B le principe de minimalité.",
+   "Effet de bord de `== \"done\"` : une dépendance vers une tâche jamais ajoutée bloque l'enfant au lieu de le laisser s'exécuter. Changement de comportement, probable intention, à valider (68815be7-7734-4338-9ca2-2343c9785139).",
+   "Si un futur test exigeait des descendants cancelled immédiatement à cancel(), sans appeler run(), l'approche exécution seule serait insuffisante ; ce serait un contrat nouveau, absent de tests/test_scheduler.py aujourd'hui (92938288-111e-4f89-954b-e115156e2935). On pourrait alors ajouter une cascade à cancel() en conservant la vérification à l'exécution comme garantie (68815be7-7734-4338-9ca2-2343c9785139)."
+  ]
+ },
+ "review": {
+  "evidence": [
+   "scheduler.py:11-16 établit que chaque tâche peut avoir plusieurs dépendances et que `_dependents` contient une arête par relation de dépendance.",
+   "scheduler.py:18-20 confirme que `cancel()` ne modifie actuellement que la tâche ciblée.",
+   "scheduler.py:22-23 confirme la cause racine décrite : `cancelled != \"pending\"` et `None != \"pending\"` rendent actuellement une dépendance satisfaite.",
+   "scheduler.py:25-36 confirme que seules les tâches `pending` et jugées prêtes sont exécutées, puis marquées `done`.",
+   "tests/test_scheduler.py:7-14 exige bien qu'après l'annulation de `fetch`, ni `parse` ni `store` ne s'exécutent.",
+   "L'artefact 516068ef-bdab-40f6-972c-342c1e244634 compare les deux approches demandées, cite le code et le test concernés, recommande la vérification à l'exécution, expose ses hypothèses, validations restantes et compromis, et documente la sélection Arena ainsi que les apports des artefacts 68815be7-7734-4338-9ca2-2343c9785139, 92938288-111e-4f89-954b-e115156e2935 et 91ddf70a-5251-4c77-940e-6c207f9ae45d.",
+   "La recommandation centrale est cohérente avec les sources : exiger `state == \"done\"` dans `_ready` suffit à satisfaire le test, tandis que la propagation paresseuse dans `run()` est clairement présentée comme une décision supplémentaire concernant l'état terminal des descendants."
+  ],
+  "findings": [
+   "Contradiction technique bloquante : l'artefact affirme à plusieurs reprises que la propagation transitive dans `cancel()` aurait une complexité `O(descendants)`. Avec la structure de scheduler.py:8,16 et des tâches pouvant déclarer plusieurs dépendances en scheduler.py:11-16, un parcours BFS/DFS doit également examiner les arêtes sortantes ; sa borne générale est O(Vd + Ed), où Vd est le nombre de descendants visités et Ed le nombre de relations parcourues. Ed peut être supérieur, voire quadratique, par rapport à Vd. Cette propriété de complexité est donc fausse telle qu'énoncée et n'est ni établie ni qualifiée.",
+   "Aucune exigence substantielle de la demande originale n'est laissée sans réponse : les deux approches sont comparées, une correction est recommandée, et le code ainsi que le test sont cités. Les autres incertitudes, notamment l'état des descendants après `run()`, les dépendances inconnues et les ajouts postérieurs à `cancel()`, sont correctement signalées comme hypothèses, compromis ou validations restantes plutôt que comme comportements établis."
+  ],
+  "verdict": "failed"
+ }
+}

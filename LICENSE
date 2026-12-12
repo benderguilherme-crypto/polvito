@@ -1,0 +1,83 @@
+Polvito Community License, version 1.0
+
+Copyright (c) 2026 Guilherme Bender. All rights not expressly granted are reserved.
+
+Polvito is source-available software. This License is not an open source license.
+
+1. Definitions
+   "Software" means Polvito, its source code, documentation and accompanying files,
+   excluding third-party components listed in the NOTICE file.
+   "Derivative" means any work based on the Software, including modified versions,
+   forks, translations and works that incorporate a substantial part of the Software.
+   "You" means any person or legal entity exercising rights under this License.
+   "Sell" means to receive payment or other consideration in exchange for (a) a copy
+   of the Software or of a Derivative, (b) a license, subscription, access key or
+   download of the Software or of a Derivative, (c) a product or bundle of which the
+   Software or a Derivative is a substantial part, or (d) paid access to the Software
+   or a Derivative itself, including when it is operated as a hosted or managed
+   service for third parties.
+   "Contribution" means any work submitted to the copyright holder for inclusion in
+   the Software, such as a patch or a pull request.
+
+2. Grant
+   Subject to the terms of this License, the copyright holder grants You a worldwide,
+   royalty-free, non-exclusive license to use the Software for personal, professional
+   and commercial purposes; to copy and modify it; to create Derivatives; and to
+   distribute copies of the Software and of Derivatives free of charge.
+
+3. No sale without written authorization
+   You may not Sell the Software or any Derivative without the prior written
+   authorization of the copyright holder.
+   The following are not a Sale and are allowed:
+   (a) charging for Your own professional services performed with the Software or
+       about it, including consulting, software development, training, installation,
+       support and assistance, provided that no payment is charged for the Software
+       itself or for access to it;
+   (b) developing, using and selling Your own products and works made with the help of
+       the Software, provided that they are not the Software or a Derivative.
+
+4. Results produced with the Software
+   This License claims no rights over the code, documents or other results produced
+   with the Software. It makes no representation or warranty as to who owns those
+   results, or as to their legal status.
+
+5. Conditions of redistribution
+   When You distribute the Software or a Derivative, You must:
+   (a) distribute it under this License only, with a copy of this License, so that
+       every Derivative keeps this License;
+   (b) keep all copyright notices and the NOTICE file;
+   (c) state clearly that You modified it, if You did;
+   (d) not charge any fee for the distribution itself.
+
+6. Contributions
+   Unless agreed otherwise in writing, a Contribution is accepted under this License.
+   The copyright holder will not authorize the Sale of a Contribution, or of a version
+   of the Software that includes it, without the explicit written agreement of the
+   author of that Contribution.
+
+7. Third-party components
+   Third-party components listed in the NOTICE file remain under their own licenses.
+   Nothing in this License limits rights granted by those licenses.
+
+8. Name and trademarks
+   This License does not grant any right to use the name "Polvito" or the copyright
+   holder's name to endorse or promote a Derivative, except to state truthfully that
+   the Derivative is based on Polvito.
+
+9. Third-party services
+   The Software controls tools and services of third parties chosen by You. You are
+   solely responsible for complying with their terms, for Your accounts and for the
+   costs You incur.
+
+10. No warranty
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A PARTICULAR
+    PURPOSE AND NON-INFRINGEMENT.
+
+11. Limitation of liability
+    TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER SHALL NOT BE
+    LIABLE FOR ANY DAMAGES ARISING FROM THE USE OF, OR INABILITY TO USE, THE SOFTWARE.
+
+12. Termination
+    Any breach of this License ends Your rights under it. Your rights are reinstated
+    if You cure the breach within 30 days of becoming aware of it.
